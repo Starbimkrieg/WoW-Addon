@@ -1,6 +1,6 @@
 -- The guild hall: every building, and everything a squad takes along from it.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign", "Hall" }) do
+for _, file in ipairs({ "Rules", "Data", "Enemies", "Trees", "Champion", "Battle", "Bosses", "AI", "Campaign", "Hall", "Looks" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign

@@ -203,7 +203,7 @@ function Rules.StepCost(map, x, y, nx, ny)
 		cost = 1.5
 	end
 	if rise > 0 then cost = cost + 0.5 end
-	if there.ground == "water" then cost = cost + 1 end
+	if there.ground == "water" then cost = cost + 1 elseif there.ground == "lava" then cost = cost + 2 end
 	if there.fire then cost = cost + 1 end
 	return cost
 end

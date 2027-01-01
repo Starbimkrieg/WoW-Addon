@@ -4,9 +4,10 @@ local _, ZC = ...
 local Rules, Data = ZC.Rules, ZC.Data
 local Battle = {}
 Battle.__index = Battle
+Battle.EXECUTION = 8 -- the round in which a captive is killed
 ZC.Battle = Battle
 
-local floor, max, min, abs = math.floor, math.max, math.min, math.abs
+local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, math.abs
 
 ---------------------------------------------------------------- setup
 -- options:
@@ -15,6 +16,7 @@ local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 --   foes, tribe: key into Data.foes, and the name in front of each enemy's title
 --   support: { totem, blessing, water, haste } from the guild hall
 --   enemies, level: how many enemies, and how seasoned (1 is normal)
+--   mission: key into Data.missions. captive: who to rescue, like a squad member. boss: key into Data.bosses
 --   random: function like math.random. plain: no clutter changes.
 function Battle.New(options)
 	options = options or {}
@@ -55,19 +57,35 @@ function Battle.New(options)
 		ZC.Champion.Enter(unit, fighter)
 	end
 
-	local seen, level = {}, options.level or 1
-	for i = 1, math.min(options.enemies or 5, 6) do
+	self.level, self.mission, self.boss = options.level or 1, options.mission or "clear", options.boss
+	local count = options.enemies or 5
+	if self.mission == "hold" then
+		-- Half of them now, the rest in two waves with one more in each.
+		local later = floor(count / 2)
+		count = count - later
+		self.waves = { { round = 3, count = floor(later / 2) + 1 }, { round = 5, count = ceil(later / 2) + 1 } }
+	end
+	for i = 1, count do
 		local pod = (i - 1) % 2 + 1
-		local slot = source.pods[pod][floor((i + 1) / 2)]
-		local unit = self:AddUnit(Data.foes[self.foes].order[i], "enemy", slot[1], slot[2])
-		unit.pod = pod
-		unit.maxHp = unit.maxHp + (level - 1)
-		unit.hp = unit.maxHp
-		unit.aim = unit.aim + (level - 1) * 2
-		unit.bonus = floor((level - 1) / 3)
-		unit.name = self.tribe .. " " .. unit.def.title
-		seen[unit.name] = (seen[unit.name] or 0) + 1
-		if seen[unit.name] > 1 then unit.name = unit.name .. " " .. seen[unit.name] end
+		local slot = source.pods[pod][floor((i + 1) / 2)] or source.pods[pod][1]
+		local x, y = self:FreeSpot(slot[1], slot[2])
+		self:AddFoe(self:Order(i), x, y).pod = pod
+	end
+	if self.mission == "rescue" then
+		local x, y = self:FreeSpot(source.pods[2][3][1], source.pods[2][3][2])
+		local who = options.captive
+		local unit = self:AddUnit(who.class, "player", x, y)
+		unit.name, unit.display, unit.maxHp, unit.hp, unit.aim = who.name, who.display or 0, who.maxHp or unit.maxHp, who.maxHp or unit.maxHp, who.aim or unit.aim
+		unit.guest, unit.kills, unit.ap, unit.status.bound = true, 0, 0, true
+		ZC.Champion.Enter(unit, { talents = {}, gear = {}, level = who.level })
+	elseif self.mission == "ritual" then
+		local x, y = self:FreeSpot(source.pods[2][1][1], source.pods[2][1][2])
+		local stone = self:AddFoe("ritual_stone", x, y)
+		stone.awake, stone.name = true, stone.def.title
+	end
+	if self.boss then
+		local boss = self:AddFoe(Data.bosses[self.boss].unit, source.boss[1], source.boss[2])
+		boss.pod, boss.name = 3, Data.bosses[self.boss].name
 	end
 	local support = options.support or {}
 	self.totem, self.blessing, self.water = support.totem, support.blessing, support.water
@@ -80,7 +98,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -147,7 +165,7 @@ function Battle:BuildMap(source, plain)
 	self.map = map
 	local letters = { C = "crate", K = "keg", R = "rubble", S = "ruin", T = "tree" }
 	local reserved = {}
-	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2] }) do
+	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2], { source.boss } }) do
 		for _, spot in ipairs(list) do reserved[Rules.Key(spot[1], spot[2])] = true end
 	end
 	for x = 1, map.width do
@@ -158,7 +176,7 @@ function Battle:BuildMap(source, plain)
 			local letter = source.props[row]:sub(x, x)
 			local tile = { height = height, ground = height > 1 and "stone" or "grass" }
 			if self.mapKey == "ruins" and height == 1 and x >= 8 then tile.ground = "stone" end
-			if letter == "," then tile.ground = "dirt" elseif letter == "w" then tile.ground = "water" end
+			if letter == "," then tile.ground = "dirt" elseif letter == "w" then tile.ground = Data.biomes[self.biome].lava and "lava" or "water" end
 			local kind = letters[letter]
 			if not plain then
 				-- Shuffle the small cover a little so no two fights are the same.
@@ -179,7 +197,7 @@ end
 function Battle:Connected(source)
 	local start = source.squad[1]
 	local nodes = Rules.Flood(self.map, start[1], start[2], 99, function() return nil end)
-	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2] }) do
+	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2], { source.boss } }) do
 		for _, spot in ipairs(list) do
 			if not nodes[Rules.Key(spot[1], spot[2])] then return false end
 		end
@@ -198,10 +216,91 @@ function Battle:AddUnit(id, side, x, y)
 		id = #self.units + 1, type = id, def = def, side = side, name = def.title, x = x, y = y,
 		hp = def.hp, maxHp = def.hp, armor = def.armor, aim = def.aim, crit = def.crit, dodge = def.dodge,
 		move = def.move, display = def.display, class = def.class, abilities = def.abilities, basic = def.basic,
-		ap = 2, absorb = 0, cooldowns = {}, status = {}, visible = side == "player", awake = side == "player",
+		ap = def.ap or 2, absorb = 0, cooldowns = {}, status = {}, visible = side == "player", awake = side == "player",
 	}
 	self.units[unit.id] = unit
 	return unit
+end
+
+function Battle:Order(i)
+	local order = Data.foes[self.foes].order
+	return order[(i - 1) % #order + 1]
+end
+
+-- An enemy of this battle's level, named after its tribe.
+function Battle:AddFoe(id, x, y)
+	local unit, level = self:AddUnit(id, "enemy", x, y), self.level
+	unit.maxHp = unit.maxHp + (level - 1) * (unit.def.boss and 2 or 1)
+	unit.hp = unit.maxHp
+	unit.aim = unit.aim + (level - 1) * 2
+	unit.bonus = floor((level - 1) / 3)
+	unit.name = self.tribe .. " " .. unit.def.title
+	local same = 0
+	for _, other in ipairs(self.units) do if other.type == id then same = same + 1 end end
+	if same > 1 then unit.name = unit.name .. " " .. same end
+	return unit
+end
+
+-- The walkable, empty tile closest to this one, or itself.
+function Battle:FreeSpot(x, y)
+	local best
+	for _, node in pairs(Rules.Flood(self.map, x, y, 12, function() return "pass" end)) do
+		local tile = Rules.Tile(self.map, node.x, node.y)
+		if not self:UnitAt(node.x, node.y) and not tile.object and not tile.fire and tile.ground ~= "lava" and (not best or node.cost < best.cost
+			or node.cost == best.cost and Rules.Key(node.x, node.y) < Rules.Key(best.x, best.y)) then best = node end
+	end
+	return best and best.x or x, best and best.y or y
+end
+
+-- Newcomers, already on the hunt. They act from the next turn on.
+function Battle:Reinforce(ids, spot)
+	for _, id in ipairs(ids) do
+		local x, y = self:FreeSpot(spot[1], spot[2])
+		local unit = self:AddFoe(id, x, y)
+		unit.awake, unit.ap, unit.acted = true, 0, true
+		self:Emit({ type = "summon", unit = unit, x = x, y = y })
+	end
+	self:UpdateSight()
+end
+
+---------------------------------------------------------------- mission goals
+function Battle:Find(test)
+	for _, unit in ipairs(self.units) do if not unit.dead and test(unit) then return unit end end
+end
+function Battle:Boss() return self:Find(function(unit) return unit.def.boss end) end
+function Battle:Captive() return self:Find(function(unit) return unit.status.bound end) end
+
+-- One line about what is left to do.
+function Battle:Objective()
+	if self.boss then return Data.bosses[self.boss].text end
+	if self.mission == "rescue" then
+		local captive = self:Captive()
+		if captive then return ("Reach %s before round %d."):format(captive.name, Battle.EXECUTION) end
+	elseif self.mission == "ritual" and self:Find(function(unit) return unit.type == "ritual_stone" end) then
+		return "Destroy the ritual stone. It keeps calling enemies."
+	elseif self.mission == "hold" and #self.waves > 0 then
+		return ("Hold the line: %d more %s."):format(#self.waves, #self.waves == 1 and "wave" or "waves")
+	end
+	return "Defeat every enemy."
+end
+
+-- What the enemy side does as its turn begins.
+function Battle:Events()
+	local stone = self:Find(function(unit) return unit.type == "ritual_stone" end)
+	if stone and self.round % 3 == 0 and self.round <= 9 then
+		self:Log("The ritual calls another enemy.", "warn")
+		self:Reinforce({ self:Order(self.round) }, { stone.x, stone.y })
+	end
+	local wave = self.waves and self.waves[1]
+	if wave and (self.round >= wave.round or #self:Living("enemy") == 0) then
+		table.remove(self.waves, 1)
+		local ids = {}
+		for i = 1, wave.count do ids[i] = self:Order(#self.units + i) end
+		self:Log("Another wave arrives!", "warn")
+		self:Reinforce(ids, self.source.pods[2][1])
+	end
+	local boss = self.boss and self:Boss()
+	if boss then ZC.Bosses[self.boss].Enemy(self, boss) end
 end
 
 ---------------------------------------------------------------- queries
@@ -384,7 +483,20 @@ end
 
 ---------------------------------------------------------------- sight and pods
 function Battle:UpdateSight()
-	local squad = self:Living("player")
+	local squad = {}
+	for _, unit in ipairs(self:Living("player")) do
+		if unit.status.bound then
+			for _, friend in ipairs(self:Living("player")) do
+				if not friend.status.bound and max(abs(friend.x - unit.x), abs(friend.y - unit.y)) == 1 then
+					unit.status.bound, unit.ap = nil, 1
+					self:Emit({ type = "status", unit = unit, text = "Free!", visible = true })
+					self:Log(unit.name .. " is free and joins the fight.", "good")
+					break
+				end
+			end
+		end
+		if not unit.status.bound then squad[#squad + 1] = unit end
+	end
 	local woken = {}
 	for _, enemy in ipairs(self:Living("enemy")) do
 		local seen = false
@@ -405,12 +517,12 @@ function Battle:WakePod(pod, spotter)
 	if self.podAwake[pod] then return end
 	self.podAwake[pod] = true
 	self:Emit({ type = "alert", unit = spotter, x = spotter.x, y = spotter.y })
-	self:Log(self.tribe .. " " .. Data.foes[self.foes].plural .. " spotted!", "warn")
+	self:Log((spotter.def.boss and spotter.name or self.tribe .. " " .. Data.foes[self.foes].plural) .. " spotted!", "warn")
 	local group = {}
 	for _, unit in ipairs(self:Living("enemy")) do
 		if unit.pod == pod then
 			unit.awake = true
-			group[#group + 1] = unit
+			if not unit.def.boss then group[#group + 1] = unit end
 		end
 	end
 	for _, unit in ipairs(group) do
@@ -518,7 +630,7 @@ end
 
 function Battle:Ignite(x, y, turns)
 	local tile = Rules.Tile(self.map, x, y)
-	if not tile or tile.ground == "water" or (tile.object and not tile.object.wood) then return end
+	if not tile or tile.ground == "water" or tile.ground == "lava" or (tile.object and not tile.object.wood) then return end
 	tile.fire = max(tile.fire or 0, turns)
 	self:Emit({ type = "fire", x = x, y = y, on = true })
 end
@@ -593,6 +705,10 @@ function Battle:Resolve(attacker, target, ability, reaction)
 			if ability.sleep and not target.status.immune then
 				target.status.sleep, target.status.overwatch = ability.sleep, nil
 				self:Emit({ type = "status", unit = target, text = "Asleep", visible = target.visible })
+			end
+			if ability.plague then
+				target.status.plague = ability.plague
+				self:Emit({ type = "status", unit = target, text = "Corrupted Blood", visible = target.visible })
 			end
 			if ability.mortal then
 				target.status.mortal = ability.mortal
@@ -832,6 +948,10 @@ end
 
 -- A controlled mind turns on the nearest friend it can get at.
 function Battle:Puppet(puppet)
+	if puppet.def.still or puppet.def.boss then
+		self:Emit({ type = "status", unit = puppet, text = "Resists", visible = puppet.visible })
+		return
+	end
 	local ability = self:Ability(puppet, puppet.basic)
 	local friends = {}
 	for _, friend in ipairs(self:Living(puppet.side)) do if friend ~= puppet then friends[#friends + 1] = friend end end
@@ -887,6 +1007,10 @@ function Battle:Nova(unit, ability)
 			self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
 			self.credit = unit
 			self:Hurt(target, self:Roll(ability.damage))
+			if not target.dead and ability.daze then
+				target.status.daze = ability.daze
+				self:Emit({ type = "status", unit = target, text = "Dazed", visible = target.visible })
+			end
 			if not target.dead and ability.root then
 				target.status.root, target.status.chill = ability.root, ability.chill
 				self:Emit({ type = "status", unit = target, text = "Frozen", visible = target.visible })
@@ -905,9 +1029,9 @@ end
 ---------------------------------------------------------------- movement
 function Battle:Scorch(unit)
 	local tile = Rules.Tile(self.map, unit.x, unit.y)
-	if tile.fire and not unit.dead then
+	if (tile.fire or tile.ground == "lava") and not unit.dead and not unit.def.fireproof then
 		self.credit = nil
-		self:Log(unit.name .. " is burned by the flames.", unit.side == "player" and "bad" or nil)
+		self:Log(unit.name .. " is burned by the " .. (tile.fire and "flames" or "lava") .. ".", unit.side == "player" and "bad" or nil)
 		self:Hurt(unit, 2, { pure = true })
 	end
 end
@@ -1002,10 +1126,10 @@ end
 function Battle:CheckEnd()
 	if self.over then return true end
 	local standing = 0 -- companions can't carry anyone home
-	for _, unit in ipairs(self:Living("player")) do if not unit.owner then standing = standing + 1 end end
+	for _, unit in ipairs(self:Living("player")) do if not unit.owner and not unit.guest then standing = standing + 1 end end
 	if standing == 0 then
 		self.over = "defeat"
-	elseif #self:Living("enemy") == 0 then
+	elseif self.boss and not self:Boss() or #self:Living("enemy") == 0 and not (self.waves and #self.waves > 0) then
 		self.over = "victory"
 	end
 	if self.over then self:Emit({ type = "over", result = self.over }) end
@@ -1028,6 +1152,33 @@ function Battle:BurnDown()
 	end
 end
 
+-- Corrupted Blood: hurts its bearers, then jumps to whoever stands beside them.
+function Battle:Infect(side)
+	local bearers = {}
+	for _, unit in ipairs(self:Living(side)) do if unit.status.plague then bearers[#bearers + 1] = unit end end
+	local caught = {}
+	for _, unit in ipairs(bearers) do
+		local left = unit.status.plague - 1
+		if left > 0 then
+			for _, mate in ipairs(self:Living(side)) do
+				if not mate.status.plague and max(abs(mate.x - unit.x), abs(mate.y - unit.y)) == 1 then caught[mate] = max(caught[mate] or 0, left) end
+			end
+		end
+	end
+	for _, unit in ipairs(bearers) do
+		unit.status.plague = unit.status.plague > 1 and unit.status.plague - 1 or nil
+		self.credit = self:Boss()
+		self:Hurt(unit, 1, { pure = true })
+	end
+	for _, mate in ipairs(self:Living(side)) do
+		if caught[mate] then
+			mate.status.plague = caught[mate]
+			self:Emit({ type = "status", unit = mate, text = "Corrupted Blood", visible = mate.visible })
+			self:Log("The corrupted blood spreads to " .. mate.name .. ".", "bad")
+		end
+	end
+end
+
 function Battle:BeginSide(side)
 	self.side = side
 	if side == "player" then
@@ -1036,9 +1187,20 @@ function Battle:BeginSide(side)
 	end
 	self:Emit({ type = "turn", side = side, round = self.round })
 	for _, unit in ipairs(self.units) do unit.assailed = nil end
+	if side == "player" then
+		local captive, boss = self:Captive(), self.boss and self:Boss()
+		if captive and self.round >= Battle.EXECUTION then
+			self.credit = nil
+			self:Log("Too late for " .. captive.name .. ".", "bad")
+			self:Hurt(captive, 999, { pure = true })
+		end
+		if boss then ZC.Bosses[self.boss].Player(self, boss) end
+	end
+	self:Infect(side)
 	for _, unit in ipairs(self:Living(side)) do
-		unit.ap = 2
+		unit.ap = unit.status.bound and 0 or unit.def.ap or 2
 		unit.acted = nil
+		if unit.def.boss then unit.status.sleep, unit.status.stun = nil, nil end
 		unit.status.overwatch, unit.status.hunker, unit.status.bulwark, unit.status.evade = nil, nil, nil, nil
 		unit.status.immune, unit.status.presence = nil, nil
 		if unit.status.sleep then
@@ -1070,6 +1232,7 @@ function Battle:BeginSide(side)
 		if #hurt > 0 then self:Mend(hurt[self.random(#hurt)], self.random(1, 2)) end
 	end
 	self:UpdateSight()
+	if side == "enemy" and not self:CheckEnd() then self:Events() end
 	self:CheckEnd()
 end
 

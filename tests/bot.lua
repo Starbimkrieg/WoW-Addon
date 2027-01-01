@@ -67,6 +67,8 @@ local function play(u, b)
 					local near = 99
 					for _, e in ipairs(b:Living("enemy")) do near = math.min(near, Rules.Distance(n.x, n.y, e.x, e.y)) end
 					local s = -math.abs(near - (b:Ability(u, u.basic).melee and 1 or 5)) + (Rules.HasAnyCover(b.map, n.x, n.y) and 3 or 0) + math.random()
+					local captive = b:Captive()
+					if captive then s = s - Rules.Distance(n.x, n.y, captive.x, captive.y) end
 					if not score or s > score then choice, score = n, s end
 				end
 			end

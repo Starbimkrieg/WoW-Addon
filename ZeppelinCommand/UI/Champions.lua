@@ -304,15 +304,23 @@ function Screens:CreateWorkshop(root)
 	title:SetPoint("TOPLEFT", 16, -15)
 	title:SetText("Weapon upgrades your guild can make")
 	self.recipeRows = {}
-	for i, recipe in ipairs(Data.recipes) do
-		local row = iconRow(list, 612, 48, function()
-			self.recipe, self.workItem = recipe, nil
+	for i = 1, 11 do
+		local row = iconRow(list, 612, 48, function(this)
+			self.recipe, self.workItem = this.recipe, nil
 			self:Refresh()
 		end)
 		row:SetPoint("TOPLEFT", 14, -42 - (i - 1) * 52)
-		row.recipe = recipe
 		self.recipeRows[i] = row
 	end
+	self.recipeOffset = 0
+	list:EnableMouseWheel(true)
+	list:SetScript("OnMouseWheel", function(_, delta)
+		self.recipeOffset = math.max(0, math.min(#Data.recipes - #self.recipeRows, self.recipeOffset - delta * 2))
+		self:Refresh()
+	end)
+	local more = HUD.Text(list, "GameFontHighlightSmall", GREY, "RIGHT")
+	more:SetPoint("TOPRIGHT", -16, -16)
+	more:SetText("Scroll for more")
 
 	local bench = HUD.Panel(page, 480, 632, 0.9)
 	bench:SetPoint("TOPRIGHT", -12, -48)
@@ -348,8 +356,14 @@ function Screens:RefreshWorkshop()
 	local campaign, bench = self.campaign, self.bench
 	if not (self.recipe and campaign:Knows(self.recipe)) then self.recipe = Data.recipes[1] end
 	local recipe = self.recipe
-	for _, row in ipairs(self.recipeRows) do
-		local r = row.recipe
+	-- What you can make comes first.
+	local order = {}
+	for _, pass in ipairs({ true, false }) do
+		for _, r in ipairs(Data.recipes) do if campaign:Knows(r) == pass then order[#order + 1] = r end end
+	end
+	for i, row in ipairs(self.recipeRows) do
+		local r = order[i + self.recipeOffset]
+		row.recipe = r
 		local known = campaign:Knows(r)
 		shade(row, r == recipe, known and 1 or 0.55)
 		row:SetEnabled(known)

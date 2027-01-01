@@ -122,7 +122,7 @@ function Board:Load(battle)
 			cell.ground = tile.ground
 			cell.top:SetTexture(MEDIA .. (tile.ground == "grass" and self.biome.grass or tile.ground))
 			local shade = 0.84 + tile.height * 0.08
-			local tint = tile.ground == "water" and self.biome.water or { 1, 1, 1 }
+			local tint = tile.ground == "water" and self.biome.water or tile.ground == "lava" and { 1.15, 1.15, 1.15 } or { 1, 1, 1 }
 			cell.top:SetVertexColor(shade * tint[1], shade * tint[2], shade * tint[3])
 			for _, key in ipairs({ "mark", "area", "ring", "rune", "dot", "cursor" }) do cell[key]:Hide() end
 			cell:SetAlpha(1)

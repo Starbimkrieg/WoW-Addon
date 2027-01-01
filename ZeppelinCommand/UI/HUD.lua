@@ -54,6 +54,7 @@ function HUD:Create(window, game)
 	self.hint:SetPoint("TOP", self.turn, "BOTTOM", 0, -4)
 	self.support = text(root, "GameFontHighlightSmall", { 0.6, 0.85, 1 }, "RIGHT")
 	self.support:SetPoint("TOPRIGHT", -12, -42)
+	self.support:SetWidth(310)
 
 	self:CreateSquad(root)
 	self:CreateActions(root)
@@ -111,8 +112,8 @@ end
 
 -- What the squad brought from the guild hall.
 function HUD:SetSupport(battle)
-	local lines = {}
-	for _, totem in ipairs(Data.totems) do if totem.id == battle.totem then lines[1] = totem.name .. ": " .. totem.text end end
+	local lines = { "|cffffd100" .. battle:Objective() .. "|r" }
+	for _, totem in ipairs(Data.totems) do if totem.id == battle.totem then lines[#lines + 1] = totem.name .. ": " .. totem.text end end
 	local blessing = battle.blessing and Data.blessings[battle.blessing]
 	if blessing then lines[#lines + 1] = blessing.name .. ": " .. blessing.text end
 	for _, unit in ipairs(battle.units) do if unit.soulstone then lines[#lines + 1] = unit.name .. " carries a Soulstone." end end
@@ -367,10 +368,10 @@ function HUD:ShowResult(battle, report)
 	p.title:SetText(won and "Victory" or "The squad is lost")
 	local fallen = {}
 	for _, unit in ipairs(battle.units) do
-		if unit.side == "player" and unit.dead and not unit.owner then fallen[#fallen + 1] = unit.name end
+		if unit.side == "player" and unit.dead and not unit.owner and not unit.guest then fallen[#fallen + 1] = unit.name end
 	end
 	local lines = {
-		won and ("The %s %s are driven back."):format(battle.tribe, ZC.Data.foes[battle.foes].plural) or "No one came back to the zeppelin.",
+		won and (battle.boss and Data.bosses[battle.boss].name .. " is slain." or ("The %s %s are driven back."):format(battle.tribe, Data.foes[battle.foes].plural)) or "No one came back to the zeppelin.",
 		"",
 		("Rounds: %d     Enemies slain: %d"):format(battle.round, s.kills),
 		("Attacks landed: %d of %d     Damage dealt: %d"):format(s.hits, s.shots, s.damage),
@@ -378,6 +379,8 @@ function HUD:ShowResult(battle, report)
 		#fallen > 0 and "|cffff5544Dead forever: " .. table.concat(fallen, ", ") .. "|r" or "|cff88ff88Everyone made it home.|r",
 	}
 	if report then
+		if report.joined then lines[#lines + 1] = "|cff88ff88" .. report.joined .. " joins your crew|r" end
+		if report.clues and won then lines[#lines + 1] = ("|cffcc99ffClues to %s's lair: +%d|r"):format(Data.bosses[self.game.campaign.data.boss].short, report.clues) end
 		lines[#lines + 1] = ""
 		lines[#lines + 1] = (report.gold > 0 and "|cffffd100+" .. report.gold .. " gold|r     " or "")
 			.. (report.dread > 0 and "|cffff5544Dread +" .. report.dread .. "|r" or "|cff88ff88Dread " .. report.dread .. "|r")

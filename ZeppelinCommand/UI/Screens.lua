@@ -60,6 +60,27 @@ function Screens:Create(window, game)
 	end)
 	dread:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	self.dread = dread
+	local hunt = CreateFrame("StatusBar", nil, root)
+	hunt:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	hunt:SetStatusBarColor(0.45, 0.2, 0.7)
+	hunt:SetSize(200, 16)
+	hunt:SetPoint("LEFT", dread, "RIGHT", 16, 0)
+	hunt:SetFrameLevel(root:GetFrameLevel() + 10)
+	hunt.back = hunt:CreateTexture(nil, "BACKGROUND")
+	hunt.back:SetColorTexture(0, 0, 0, 0.7)
+	hunt.back:SetAllPoints()
+	hunt.label = HUD.Text(hunt, "GameFontHighlightSmall", nil, "CENTER")
+	hunt.label:SetPoint("CENTER")
+	hunt:EnableMouse(true)
+	hunt:SetScript("OnEnter", function()
+		local boss = Data.bosses[self.campaign.data.boss]
+		GameTooltip:SetOwner(hunt, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine(boss.name, 0.8, 0.6, 1)
+		GameTooltip:AddLine(self.campaign.data.lair and "The lair is on the world map. Beat the boss to win the campaign." or boss.hunt, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	hunt:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	self.hunt = hunt
 
 	self.tabs, self.pages = {}, {}
 	local x = -16
@@ -109,6 +130,10 @@ function Screens:Refresh()
 	self.gold:SetText(data.gold .. " |cffffd100gold|r")
 	self.dread:SetValue(data.dread)
 	self.dread.label:SetText("Dread " .. data.dread .. " / " .. Campaign.DREAD_MAX)
+	local boss = Data.bosses[data.boss]
+	self.hunt:SetMinMaxValues(0, boss.clues)
+	self.hunt:SetValue(data.clues)
+	self.hunt.label:SetText(data.lair and boss.short .. ": lair found" or ("%s: %d / %d clues"):format(boss.short, data.clues, boss.clues))
 	for page, tab in pairs(self.tabs) do tab:SetEnabled(page ~= self.page and not self.flight) end
 	self.mapPage:SetShown(self.page == "map")
 	self.hallPage:SetShown(self.page == "hall")
@@ -240,6 +265,7 @@ function Screens:Where(place)
 			x, y = (left + right) / 2, (top + bottom) / 2
 		end
 	end
+	if place.shift then x, y = x + place.shift[1], y + place.shift[2] end
 	return x * MAP_W, -y * MAP_H
 end
 
@@ -280,10 +306,11 @@ function Screens:RefreshMap()
 		local x, y = self:Where(Data.zones[threat.zone])
 		pin:ClearAllPoints()
 		pin:SetPoint("CENTER", self.map, "TOPLEFT", x, y)
-		local color = DANGER[threat.danger]
+		local color = threat.boss and { 0.75, 0.35, 1 } or DANGER[threat.danger]
+		pin:SetSize(threat.boss and 44 or 34, threat.boss and 44 or 34)
 		pin.icon:SetVertexColor(color[1], color[2], color[3])
 		pin.glow:SetVertexColor(color[1], color[2], color[3], threat.id == self.threat and 0.95 or 0.25)
-		pin.label:SetText(Data.zones[threat.zone].zone .. "\n" .. threat.days .. (threat.days == 1 and " day" or " days"))
+		pin.label:SetText(Data.zones[threat.zone].zone .. "\n" .. (threat.days and threat.days .. (threat.days == 1 and " day" or " days") or "final battle"))
 		pin:Show()
 	end
 	for i = #data.threats + 1, #self.pins do self.pins[i]:Hide() end
@@ -301,17 +328,27 @@ function Screens:RefreshMap()
 
 	local threat = self.threat and campaign:Threat(self.threat)
 	if threat then
-		local zone, enemies = Data.zones[threat.zone], Campaign.Force(threat.danger)
+		local zone, enemies = Data.zones[threat.zone], Campaign.Force(threat.danger, Data.zones[threat.zone].foes)
 		local lessons = {}
 		for _, recipe in ipairs(Data.recipes) do
 			if recipe.foes == zone.foes and not campaign:Knows(recipe) then lessons[#lessons + 1] = recipe.name end
 		end
 		side.title:SetText(threat.title)
 		side.zone:SetText(zone.zone)
-		side.facts:SetText(("Foes: about %d %s %s\nDanger: %s\nReward: %d gold\nFlight: %d %s\nIf ignored for %d more %s: Dread +%d\n%s"):format(
-			enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural, DANGER_NAMES[threat.danger], threat.gold,
-			campaign:Travel(threat), campaign:Travel(threat) == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger),
-			#lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here"))
+		local days = campaign:Travel(threat)
+		local kind, captive = Data.missions[threat.kind or "clear"], threat.captive
+		local lines = {
+			"|cffffd100" .. kind.name .. ":|r " .. (threat.boss and Data.bosses[threat.boss].text
+				or captive and ("Free %s, a level %d %s, before round %d, and they join you."):format(captive.name, Campaign.LevelFor(captive.xp),
+					Data.fighters[captive.class].title:lower(), ZC.Battle.EXECUTION) or kind.text),
+			threat.boss and "Foes: " .. Data.bosses[threat.boss].name .. " and his faithful"
+				or ("Foes: about %d %s %s"):format(enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural),
+			("Danger: %s    Flight: %d %s%s"):format(DANGER_NAMES[threat.danger], days, days == 1 and "day" or "days", threat.boss and "" or "    " .. threat.gold .. " gold"),
+			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)) or "He waits for you. Win here to win the campaign.",
+			threat.boss and "" or #lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here",
+		}
+		for i = #lines, 1, -1 do if lines[i] == "" then table.remove(lines, i) end end
+		side.facts:SetText(table.concat(lines, "\n"))
 	else
 		side.title:SetText("All quiet")
 		side.zone:SetText("")
@@ -731,10 +768,12 @@ end
 
 function Screens:RefreshOver()
 	local data = self.campaign.data
-	local t = data.tally
+	local t, won = data.tally, data.over == "won"
+	self.over.title:SetText(won and "Azeroth is saved" or "The campaign is lost")
+	self.over.title:SetTextColor(unpack(won and GOLD or { 1, 0.3, 0.25 }))
 	self.over.body:SetText(table.concat({
-		data.over == "dread" and "Dread has swallowed Azeroth. No one answers the horn." or "The crew is gone, and so is the gold.",
-		"", ("You held out until day %d."):format(data.day),
+		won and Data.bosses[data.boss].victory or data.over == "dread" and "Dread has swallowed Azeroth. No one answers the horn." or "The crew is gone, and so is the gold.",
+		"", (won and "It took you %d days." or "You held out until day %d."):format(data.day),
 		("Threats beaten: %d     Lost: %d     Ignored: %d"):format(t.won, t.lost, t.ignored),
 		("Enemies slain: %d     Fallen: %d"):format(t.kills, #data.fallen),
 	}, "\n"))

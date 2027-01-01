@@ -89,6 +89,9 @@ function Units:Add(unit)
 	view.visible = unit.visible and not view.dead
 	view.rest, view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
 	view.yaw = unit.side == "player" and pi / 4 or -3 * pi / 4
+	if unit.status.bound then view.rest = ANIM.sit end
+	view.scale = 1
+	if view.actor and view.actor.SetScale then pcall(view.actor.SetScale, view.actor, 1) end
 	view.alpha, view.loaded, view.age = 1, false, 0
 	view.sight, view.serial = nil, nil
 	self:LoadModel(view)
@@ -127,6 +130,13 @@ end
 function Units:LoadModel(view)
 	local unit, actor = view.unit, view.actor
 	view.token.ring:SetVertexColor(unpack(self:Color(unit)))
+	local sprite = unit.def and unit.def.sprite
+	view.token.ring:SetShown(not sprite)
+	if sprite then
+		view.token.face:SetTexture(ZC.MEDIA .. sprite)
+		view.accepted = nil
+		return
+	end
 	if unit.isPlayer then
 		SetPortraitTexture(view.token.face, "player")
 	elseif SetPortraitTextureFromCreatureDisplayID then
@@ -149,7 +159,7 @@ function Units:LoadModel(view)
 	end
 	view.accepted = ok and result ~= false
 	actor:SetAlpha(1)
-	self:Play(view, ANIM.stand)
+	self:Play(view, view.rest or ANIM.stand)
 end
 
 -- A campaign fighter's own dressed body, taken over from the wardrobe.
@@ -183,6 +193,18 @@ function Units:Redress()
 	end
 end
 
+-- Creature models come in every size; bring this one to the height its kind should have.
+function Units:Size(view)
+	local tall, actor = view.unit.def and view.unit.def.tall, view.actor
+	if not (tall and actor and actor.SetScale and actor.GetActiveBoundingBox) then return end
+	local ok, a, b, low, c, d, high = pcall(actor.GetActiveBoundingBox, actor)
+	if not ok then return end
+	if type(a) == "table" then low, high = a.z, type(b) == "table" and b.z end -- two vectors in some clients, six numbers in others
+	if type(low) ~= "number" or type(high) ~= "number" or high - low < 0.05 then return end
+	view.scale = math.max(0.05, math.min(20, tall / (high - low)))
+	pcall(actor.SetScale, actor, view.scale)
+end
+
 function Units:Color(unit)
 	if unit.side == "enemy" then return { 0.82, 0.16, 0.12 } end
 	local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[unit.class]
@@ -213,7 +235,8 @@ end
 
 -- Screen position above the head, for plates and floating numbers.
 function Units:Head(view)
-	return Board.Point(view.x, view.y, view.height, 2.5)
+	local tall = view.unit.def and view.unit.def.tall
+	return Board.Point(view.x, view.y, view.height, tall and tall + 0.5 or 2.5)
 end
 
 function Units:Place(view)
@@ -227,7 +250,9 @@ function Units:Place(view)
 		if shown and models then
 			view.scene:SetFrameLevel(level + 1)
 			Camera:Apply(view.scene)
-			view.actor:SetPosition(Camera:World(view.x, view.y, view.height))
+			-- An actor's place is measured in its own scale.
+			local x, y, z = Camera:World(view.x, view.y, view.height)
+			view.actor:SetPosition(x / view.scale, y / view.scale, z / view.scale)
 			view.actor:SetYaw(view.yaw)
 			view.actor:SetAlpha(view.alpha)
 		end
@@ -236,7 +261,7 @@ function Units:Place(view)
 	if shown and not models then
 		view.token:SetFrameLevel(level + 1)
 		view.token:SetAlpha(view.alpha)
-		Board:Stand(view.token, view.x, view.y, view.height, 1.35, 1.35)
+		Board:Stand(view.token, view.x, view.y, view.height, view.unit.def and view.unit.def.sprite and 2.2 or 1.35, view.unit.def and view.unit.def.sprite and 2.2 or 1.35)
 	end
 	local plated = shown and not view.dead and not self.peaceful
 	view.plate:SetShown(plated)
@@ -253,6 +278,7 @@ function Units:Layout()
 end
 
 local NOTES = {
+	{ "bound", "|cffffcc33Captive|r" }, { "siphon", "|cffff3322Gathering blood|r" }, { "plague", "|cffff3366Corrupted Blood|r" },
 	{ "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
 	{ "taunt", "|cffff9933Taunted|r" }, { "stealth", "|cff9999aaHidden|r" }, { "immune", "|cffffff99Protected|r" },
 	{ "sleep", "|cffaaccffAsleep|r" }, { "presence", "|cffcc99ffPresence of Mind|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
@@ -276,7 +302,7 @@ function Units:UpdatePlate(view)
 			tick:SetSize(1, 7)
 			plate.ticks[i] = tick
 		end
-		tick:SetShown(i < total)
+		tick:SetShown(i < total and total <= 30)
 		tick:SetPoint("TOPLEFT", plate, "TOPLEFT", 1 + inner * i / total, -1)
 	end
 	plate.value:SetText(view.hp)
@@ -318,6 +344,7 @@ function Units:Animate(elapsed)
 		if view.actor and not view.loaded and view.age < 6 and view.visible then
 			if view.actor.IsLoaded and view.actor:IsLoaded() then
 				view.loaded = true
+				self:Size(view)
 				self:Play(view, view.animation or ANIM.stand)
 			end
 			dirty = true

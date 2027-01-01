@@ -28,13 +28,14 @@ local function danger(battle, unit, x, y, foes)
 			total = total + (cover == 2 and 0.5 or cover == 1 and 1.4 or 3)
 		end
 	end
-	if Rules.Tile(battle.map, x, y).fire then total = total + 6 end
+	local tile = Rules.Tile(battle.map, x, y)
+	if (tile.fire or tile.ground == "lava") and not unit.def.fireproof then total = total + 6 end
 	return total
 end
 
 local function foesOf(battle, unit)
 	local foes = {}
-	for _, foe in ipairs(battle:Living("player")) do if not foe.status.stealth then foes[#foes + 1] = foe end end
+	for _, foe in ipairs(battle:Living("player")) do if not foe.status.stealth and not foe.status.bound then foes[#foes + 1] = foe end end
 	if unit.status.taunt then
 		for _, foe in ipairs(foes) do
 			if foe.id == unit.status.taunt then return foes, { foe } end
@@ -89,20 +90,57 @@ local function approach(battle, unit, targets)
 	return field
 end
 
+-- Anything beyond the basic attack that is ready and worth it from here. Returns true if something was used.
+function AI.Special(battle, unit, targets)
+	for _, id in ipairs(unit.def.abilities) do
+		local ability = Data.abilities[id]
+		if id ~= unit.basic and ability.kind ~= "heal" and battle:Usable(unit, id) then
+			if ability.kind == "attack" then
+				local foe = bestShot(battle, unit, ability, unit.x, unit.y, targets)
+				if foe then return battle:Use(unit, id, foe) end
+			elseif ability.nova then
+				local struck = 0
+				for _, foe in ipairs(targets) do if battle:InNova(unit, ability, foe) then struck = struck + 1 end end
+				if struck > 1 or struck == 1 and battle.random(100) <= 35 then return battle:Use(unit, id) end
+			elseif ability.kind == "aoe" then
+				-- Two or more at once, or now and then a single one dug in behind cover.
+				local best, x, y = 0, nil, nil
+				for _, foe in ipairs(targets) do
+					for _, center in ipairs(battle:Area(foe.x, foe.y, 1)) do
+						if battle:CanTargetTile(unit, ability, center.x, center.y) then
+							local caught = 0
+							for _, spot in ipairs(battle:Area(center.x, center.y, ability.radius)) do
+								local other = battle:UnitAt(spot.x, spot.y)
+								if other then caught = caught + (other.side == unit.side and -2 or 1) end
+							end
+							if caught > best then best, x, y = caught, center.x, center.y end
+						end
+					end
+				end
+				if best > 1 or best == 1 and battle.random(100) <= 30 then return battle:Use(unit, id, nil, x, y) end
+			end
+		end
+	end
+	return false
+end
+
 function AI.Act(battle, unit)
+	if unit.def.still then return end
 	local foes, targets = foesOf(battle, unit)
 	if #foes == 0 or unit.ap <= 0 then return end
 	local ability = Data.abilities[unit.basic]
 	local melee = unit.def.style == "melee"
 
 	-- Healers patch up a badly hurt friend first.
-	if unit.def.healer and battle:Usable(unit, "mend") then
-		local mend, patient = Data.abilities.mend, nil
+	local mending
+	for _, id in ipairs(unit.def.abilities) do if Data.abilities[id].kind == "heal" then mending = id end end
+	if unit.def.healer and battle:Usable(unit, mending) then
+		local mend, patient = Data.abilities[mending], nil
 		for _, friend in ipairs(battle:Living("enemy")) do
-			if friend.hp <= friend.maxHp - 4 and battle:CanTarget(unit, mend, friend)
+			if friend.hp <= friend.maxHp - 4 and not friend.def.still and battle:CanTarget(unit, mend, friend)
 				and (not patient or friend.hp < patient.hp) then patient = friend end
 		end
-		if patient then battle:Use(unit, "mend", patient) return end
+		if patient then battle:Use(unit, mending, patient) return end
 	end
 
 	-- Trolls that have gone a while without an attack stop hiding and come looking.
@@ -120,6 +158,9 @@ function AI.Act(battle, unit)
 	end
 	if best and best.from then battle:Move(unit, best.x, best.y) end
 	if unit.dead or battle.over then return end
+
+	if AI.Special(battle, unit, targets) then unit.idle = 0 end
+	if unit.dead or battle.over or unit.ap <= 0 then return end
 
 	local foe = bestShot(battle, unit, ability, unit.x, unit.y, targets)
 	if foe then

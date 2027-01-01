@@ -4,7 +4,10 @@ Turn-based squad tactics inside World of Warcraft: Forever, for flights and dung
 Recruit guildies (they don't need the addon), fly them by zeppelin to threats around Azeroth, and keep
 Dread from swallowing the world. The dead stay dead, and a lost campaign starts over from day one.
 Fighters level up into talents, wear weapons, chests and trinkets won on
-missions, and have their weapons upgraded from recipes that trolls, furbolgs and undead carry.
+missions, and have their weapons upgraded from recipes their enemies carry.
+Trolls, furbolgs, undead, satyrs, ogres, silithid, Dark Iron dwarves and dragonkin each fight their own way. Missions
+range from clearing an area to freeing captives, stopping rituals and holding out against waves. Every victory brings you
+closer to the lair of the final boss (Hakkar, for now): beat him and the campaign is won.
 Gold builds up the guild hall: better healing, pay, loot and recruits, a fifth seat on the zeppelin, and totems,
 and class blessings to take along.
 Progress is kept per character and saved by logging out or `/reload`, even in the middle of a battle.
@@ -14,12 +17,14 @@ Progress is kept per character and saved by logging out or `/reload`, even in th
 Copy the `ZeppelinCommand` folder into `World of Warcraft\_forever_\Interface\AddOns`, restart the
 game (or `/reload`), then type `/zc`.
 
-Commands: `/zc skirmish` (a one-off fight outside the campaign), `/zc camp` (back from it), `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
+Commands: `/zc skirmish` (a one-off fight outside the campaign; add `satyrs`, `ogres`, `silithid`, `dwarves`, `dragonkin`, `rescue`, `ritual`, `hold` or `hakkar` to choose), `/zc camp` (back from it), `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
 `/zc debug`.
 
 ## Layout
 
 - `ZeppelinCommand/Game`: rules, content, battle state and AI. No WoW API, so it runs outside the game.
+- A new final boss needs an entry in `Data.bosses`, a lair zone and a fighter with `boss = true` in `Game/Enemies.lua`, and his
+  tricks in `Game/Bosses.lua`.
 - `ZeppelinCommand/UI`: camera, tile board, 3D fighters, panels and input.
 - `tests`: `pip install lupa`, then `python3 tests/run.py`.
 - `tools/preview.py`: draws the screen without the game. `tools/make_media.py`: paints the textures.

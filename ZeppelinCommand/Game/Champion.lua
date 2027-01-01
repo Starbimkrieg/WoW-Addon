@@ -68,7 +68,7 @@ Champion.SELL = { 15, 30, 60, 120 }
 -- Chance in percent of each tier by danger 1 to 5.
 Champion.LOOT = { { 85, 15, 0, 0 }, { 60, 38, 2, 0 }, { 35, 50, 15, 0 }, { 15, 50, 33, 2 }, { 5, 40, 47, 8 } }
 Champion.LOOT_CHANCE = { 60, 65, 70, 80, 90 }
-Champion.RECIPE_CHANCE = 45
+Champion.RECIPE_CHANCE = 60
 
 ---------------------------------------------------------------- weapon upgrades
 -- once: lasts one mission. foes: who carries the recipe; recipes without it are known from the start.
@@ -84,6 +84,11 @@ Data.recipes = {
 	{ id = "crusader", name = "Crusader", craft = "Enchanting", icon = "Spell_Holy_SealOfMight", foes = "undead", cost = 110, stats = { killheal = 4 } },
 	{ id = "icy_chill", name = "Icy Chill", craft = "Enchanting", icon = "Spell_Frost_FrostNova", foes = "undead", cost = 80, stats = { icy = 50 } },
 	{ id = "sniper_scope", name = "Sniper Scope", craft = "Engineering", icon = "INV_Misc_Spyglass_03", foes = "undead", cost = 100, fits = { bow = true }, stats = { aim = 5, crit = 12 } },
+	{ id = "demonslaying", name = "Demonslaying", craft = "Enchanting", icon = "Spell_Holy_TurnUndead", foes = "satyrs", cost = 90, stats = { aim = 6, crit = 8 } },
+	{ id = "impact", name = "Superior Impact", craft = "Enchanting", icon = "Ability_ThunderBolt", foes = "ogres", cost = 130, fits = { blade = true, hammer = true }, stats = { damage = 1 } },
+	{ id = "hive_poison", name = "Hive Venom", craft = "Alchemy", icon = "Ability_Poisons", foes = "silithid", once = true, cost = 30, fits = { blade = true, bow = true }, stats = { damage = 1, icy = 40 } },
+	{ id = "accurascope", name = "Biznicks Accurascope", craft = "Engineering", icon = "INV_Misc_Spyglass_02", foes = "dwarves", cost = 140, fits = { bow = true }, stats = { aim = 8, damage = 1 } },
+	{ id = "healing_power", name = "Healing Power", craft = "Enchanting", icon = "Spell_Holy_GreaterHeal", foes = "dragonkin", cost = 90, fits = { staff = true }, stats = { heal = 2, hp = 1 } },
 }
 Champion.Recipe = {}
 for _, recipe in ipairs(Data.recipes) do Champion.Recipe[recipe.id] = recipe end

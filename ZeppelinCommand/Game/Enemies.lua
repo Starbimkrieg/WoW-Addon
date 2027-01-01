@@ -1,0 +1,270 @@
+-- More to fight: five armies, the lands they hold, the maps they are fought on, and the final bosses.
+-- A foe's abilities after its basic attack are specials, used by the AI whenever they fit.
+local _, ZC = ...
+local Data = ZC.Data
+
+local BOW    = { { 1, -35 }, { 3, -15 }, { 5, 0 }, { 8, 12 }, { 12, 5 } }
+local BOLT   = { { 1, 0 }, { 3, 12 }, { 6, 8 }, { 8, -10 }, { 11, -35 } }
+local THROWN = { { 1, 10 }, { 3, 12 }, { 5, 0 }, { 8, -25 } }
+
+---------------------------------------------------------------- abilities
+local abilities = {
+	-- Satyrs: quick, hard to hit, and fond of poison
+	poison_claw = { name = "Poisoned Claws", icon = "Ability_Rogue_DualWeild", kind = "attack", melee = true, aim = 10, range = 1,
+		damage = { 2, 3 }, cost = 1, ends = true, anim = "unarmed", dot = { 2, 1 } },
+	fel_bolt = { name = "Shadow Bolt", icon = "Spell_Shadow_ShadowBolt", kind = "attack", range = 9, curve = BOLT,
+		damage = { 2, 4 }, cost = 1, ends = true, anim = "cast", bolt = "shadow" },
+	hellfire_rain = { name = "Rain of Fire", icon = "Spell_Shadow_RainOfFire", kind = "aoe", range = 8, radius = 1, damage = { 1, 3 },
+		objectDamage = 2, ignite = 1, cost = 1, ends = true, cooldown = 3, anim = "omni", bolt = "fire" },
+	-- Ogres: few, huge and slow
+	ogre_club = { name = "Crushing Club", icon = "INV_Mace_04", kind = "attack", melee = true, aim = 0, range = 1,
+		damage = { 4, 6 }, cost = 1, ends = true, anim = "melee" },
+	ground_slam = { name = "Ground Slam", icon = "Ability_ThunderClap", kind = "self", nova = "enemy", range = 1, damage = { 2, 3 }, daze = 1,
+		cost = 1, ends = true, cooldown = 3, anim = "roar", bolt = "stone" },
+	boulder = { name = "Hurl Boulder", icon = "INV_Stone_06", kind = "attack", range = 8, curve = THROWN, damage = { 3, 4 },
+		cost = 1, ends = true, anim = "unarmed", bolt = "stone" },
+	ogre_fire = { name = "Fireball", icon = "Spell_Fire_FlameBolt", kind = "attack", range = 9, curve = BOLT, damage = { 2, 4 }, dot = { 1, 1 },
+		cost = 1, ends = true, anim = "cast", bolt = "fire" },
+	-- Silithid: a swarm
+	stinger = { name = "Sting", icon = "INV_Misc_MonsterFang_01", kind = "attack", melee = true, aim = 8, range = 1,
+		damage = { 2, 3 }, cost = 1, ends = true, anim = "unarmed" },
+	acid_spit = { name = "Acid Spit", icon = "Spell_Nature_Acid_01", kind = "attack", range = 6, curve = THROWN, damage = { 1, 3 }, mortal = 1,
+		cost = 1, ends = true, anim = "unarmed", bolt = "nature" },
+	-- Dark Iron: armor, rifles and dynamite
+	rifle = { name = "Shoot", icon = "INV_Weapon_Rifle_01", kind = "attack", range = 12, curve = BOW, damage = { 2, 4 },
+		cost = 1, ends = true, anim = "bow", bolt = "arrow" },
+	iron_axe = { name = "Iron Axe", icon = "INV_Axe_02", kind = "attack", melee = true, aim = 8, range = 1,
+		damage = { 3, 4 }, cost = 1, ends = true, anim = "melee" },
+	dynamite = { name = "Dynamite", icon = "INV_Misc_Bomb_05", kind = "aoe", range = 7, radius = 1, damage = { 2, 3 }, objectDamage = 8,
+		cost = 1, ends = true, cooldown = 3, anim = "unarmed", bolt = "fire" },
+	golem_fist = { name = "Molten Fist", icon = "INV_Gauntlets_03", kind = "attack", melee = true, aim = 0, range = 1,
+		damage = { 3, 5 }, cost = 1, ends = true, anim = "unarmed" },
+	repair = { name = "Repair", icon = "Trade_Engineering", kind = "heal", range = 5, damage = { 3, 4 }, cost = 1, ends = true,
+		cooldown = 2, anim = "omni", bolt = "stone" },
+	-- Dragonkin: fire does nothing to them
+	dragon_spit = { name = "Fire Spit", icon = "Spell_Fire_Fireball", kind = "attack", range = 6, curve = THROWN, damage = { 1, 3 },
+		cost = 1, ends = true, anim = "unarmed", bolt = "fire" },
+	cleave = { name = "Cleave", icon = "Ability_Warrior_Cleave", kind = "attack", melee = true, aim = 8, range = 1,
+		damage = { 3, 5 }, cost = 1, ends = true, anim = "melee" },
+	flame_breath = { name = "Flame Breath", icon = "Spell_Fire_Fire", kind = "aoe", range = 6, radius = 1, damage = { 1, 3 }, objectDamage = 2,
+		ignite = 2, cost = 1, ends = true, cooldown = 3, anim = "cast", bolt = "fire" },
+	-- Hakkar
+	hakkar_claw = { name = "Rending Claws", icon = "Ability_Druid_Rake", kind = "attack", melee = true, aim = 15, range = 1,
+		damage = { 3, 5 }, cost = 1, ends = true, anim = "unarmed" },
+	corrupted_blood = { name = "Corrupted Blood", icon = "Spell_Shadow_CorpseExplode", kind = "attack", range = 10, curve = { { 1, 15 }, { 10, 15 } },
+		damage = { 1, 2 }, plague = 3, cost = 1, cooldown = 2, anim = "cast", bolt = "shadow" },
+}
+for id, ability in pairs(abilities) do ability.id = id Data.abilities[id] = ability end
+
+---------------------------------------------------------------- fighters
+-- tall: the height in yards its model is brought to, since these come in every size.
+local fighters = {
+	satyr_trickster = { title = "Trickster", hp = 7, armor = 0, aim = 68, crit = 15, dodge = 15, move = 7,
+		basic = "poison_claw", abilities = { "poison_claw" }, display = 11337, style = "melee", tall = 2.2 },
+	satyr_stalker = { title = "Shadowstalker", hp = 8, armor = 0, aim = 68, crit = 20, dodge = 15, move = 7,
+		basic = "poison_claw", abilities = { "poison_claw" }, display = 11336, style = "melee", tall = 2.3 },
+	satyr_hellcaller = { title = "Hellcaller", hp = 8, armor = 0, aim = 65, crit = 5, dodge = 10, move = 5,
+		basic = "fel_bolt", abilities = { "fel_bolt", "hellfire_rain" }, display = 11335, style = "ranged", tall = 2.3 },
+
+	ogre_brute = { title = "Brute", hp = 12, armor = 0, aim = 60, crit = 5, dodge = 0, move = 4,
+		basic = "boulder", abilities = { "boulder" }, display = 597, style = "ranged", tall = 2.8 },
+	ogre_mauler = { title = "Mauler", hp = 14, armor = 1, aim = 62, crit = 5, dodge = 0, move = 5,
+		basic = "ogre_club", abilities = { "ogre_club", "ground_slam" }, display = 11557, style = "melee", tall = 3 },
+	ogre_mage = { title = "Ogre Mage", hp = 10, armor = 0, aim = 62, crit = 5, dodge = 0, move = 4,
+		basic = "ogre_fire", abilities = { "ogre_fire" }, display = 11558, style = "ranged", tall = 2.8 },
+
+	silithid_swarmer = { title = "Swarmer", hp = 6, armor = 0, aim = 72, crit = 5, dodge = 5, move = 7,
+		basic = "stinger", abilities = { "stinger" }, display = 11107, style = "melee", tall = 1.3 },
+	silithid_wasp = { title = "Wasp", hp = 5, armor = 0, aim = 72, crit = 5, dodge = 15, move = 8,
+		basic = "stinger", abilities = { "stinger" }, display = 92, style = "melee", tall = 1.7 },
+	silithid_reaver = { title = "Sandreaver", hp = 7, armor = 1, aim = 64, crit = 5, dodge = 0, move = 5,
+		basic = "acid_spit", abilities = { "acid_spit" }, display = 11079, style = "ranged", tall = 1.8 },
+
+	iron_slaver = { title = "Slaver", hp = 9, armor = 1, aim = 65, crit = 5, dodge = 0, move = 5,
+		basic = "iron_axe", abilities = { "iron_axe" }, display = 7789, style = "melee" },
+	iron_marksman = { title = "Marksman", hp = 7, armor = 0, aim = 64, crit = 10, dodge = 0, move = 4,
+		basic = "rifle", abilities = { "rifle" }, display = 7765, style = "ranged" },
+	iron_steamsmith = { title = "Steamsmith", hp = 7, armor = 0, aim = 63, crit = 5, dodge = 0, move = 5,
+		basic = "rifle", abilities = { "rifle", "dynamite", "repair" }, display = 7796, style = "ranged", healer = true },
+	iron_golem = { title = "War Golem", hp = 12, armor = 2, aim = 62, crit = 0, dodge = 0, move = 4,
+		basic = "golem_fist", abilities = { "golem_fist" }, display = 10801, style = "melee", tall = 2.7, fireproof = true },
+
+	dragon_broodling = { title = "Broodling", hp = 5, armor = 0, aim = 60, crit = 5, dodge = 10, move = 8,
+		basic = "dragon_spit", abilities = { "dragon_spit" }, display = 457, style = "ranged", tall = 1.5, fireproof = true },
+	dragon_spawn = { title = "Dragonspawn", hp = 10, armor = 1, aim = 60, crit = 5, dodge = 0, move = 5,
+		basic = "cleave", abilities = { "cleave" }, display = 2554, style = "melee", tall = 2.5, fireproof = true },
+	dragon_wyrmkin = { title = "Wyrmkin", hp = 8, armor = 0, aim = 65, crit = 5, dodge = 0, move = 5,
+		basic = "ogre_fire", abilities = { "ogre_fire", "flame_breath" }, display = 8309, style = "ranged", tall = 2.5, fireproof = true },
+
+	-- still: never moves or acts. sprite: drawn from our own art instead of a model.
+	ritual_stone = { title = "Ritual Stone", hp = 9, armor = 0, aim = 0, crit = 0, dodge = -20, move = 0,
+		abilities = {}, display = 0, style = "still", still = true, sprite = "soulwell" },
+
+	blood_priest = { title = "Blood Priest", hp = 8, armor = 0, aim = 65, crit = 5, dodge = 0, move = 5,
+		basic = "hex_bolt", abilities = { "hex_bolt", "mend" }, display = 11221, style = "ranged", healer = true },
+	hakkar = { title = "Hakkar the Soulflayer", hp = 52, armor = 1, aim = 74, crit = 10, dodge = 0, move = 6, ap = 3,
+		basic = "hakkar_claw", abilities = { "hakkar_claw", "corrupted_blood" }, display = 15295, style = "melee", tall = 4.2, boss = true, enrages = true },
+}
+for id, fighter in pairs(fighters) do Data.fighters[id] = fighter end
+
+-- more: added to (or taken from) the usual number of enemies.
+Data.foes.satyrs = { plural = "satyrs", order = { "satyr_trickster", "satyr_hellcaller", "satyr_stalker", "satyr_trickster", "satyr_hellcaller", "satyr_stalker" } }
+Data.foes.ogres = { plural = "ogres", more = -1, order = { "ogre_brute", "ogre_mauler", "ogre_mage", "ogre_mauler", "ogre_brute" } }
+Data.foes.silithid = { plural = "silithid", more = 2, order = { "silithid_swarmer", "silithid_wasp", "silithid_reaver", "silithid_swarmer", "silithid_wasp", "silithid_swarmer", "silithid_reaver", "silithid_wasp" } }
+Data.foes.dwarves = { plural = "dwarves", order = { "iron_marksman", "iron_slaver", "iron_steamsmith", "iron_golem", "iron_slaver", "iron_marksman" } }
+Data.foes.dragonkin = { plural = "dragonkin", order = { "dragon_broodling", "dragon_spawn", "dragon_wyrmkin", "dragon_broodling", "dragon_spawn", "dragon_broodling" } }
+
+---------------------------------------------------------------- lands
+Data.biomes.ash = { grass = "ash", tree = "deadtree", lava = true }
+Data.biomes.hive = { grass = "sand", tree = "deadtree", water = { 0.7, 1, 0.3 } }
+Data.biomes.marsh = { grass = "grass", tree = "deadtree", water = { 0.7, 0.8, 0.5 } }
+
+-- Saved campaigns refer to zones by their number, so only ever add to the end.
+for _, zone in ipairs({
+	{ zone = "Azshara", mapID = 1447, x = 0.36, y = 0.38, foes = "satyrs", tribe = "Haldarr", biome = "forest",
+		titles = { "Satyrs among the ruins", "Laughter in the dark" } },
+	{ zone = "Desolace", mapID = 1443, x = 0.15, y = 0.56, foes = "satyrs", tribe = "Hatefury", biome = "blight",
+		titles = { "The Hatefury ride out", "A caravan lost to satyrs" } },
+	{ zone = "Feralas", mapID = 1444, x = 0.15, y = 0.69, foes = "ogres", tribe = "Gordunni", biome = "forest",
+		titles = { "Ogres on the road", "The Gordunni are hungry" } },
+	{ zone = "Badlands", mapID = 1418, x = 0.88, y = 0.54, foes = "ogres", tribe = "Dustbelcher", biome = "desert",
+		titles = { "Dustbelcher raid", "Boulders in the pass" } },
+	{ zone = "Silithus", mapID = 1451, x = 0.16, y = 0.82, foes = "silithid", tribe = "Hive'Ashi", biome = "hive",
+		titles = { "The hive stirs", "The sand is moving" } },
+	{ zone = "Un'Goro Crater", mapID = 1449, x = 0.22, y = 0.80, foes = "silithid", tribe = "Gorishi", biome = "jungle",
+		titles = { "Something buzzes in the crater", "A tunnel opens" } },
+	{ zone = "Searing Gorge", mapID = 1427, x = 0.84, y = 0.53, foes = "dwarves", tribe = "Dark Iron", biome = "ash",
+		titles = { "The Dark Iron march", "A slave train in the gorge" } },
+	{ zone = "Loch Modan", mapID = 1432, x = 0.90, y = 0.48, foes = "dwarves", tribe = "Dark Iron", biome = "forest",
+		titles = { "Saboteurs at the dam", "Smoke over the loch" } },
+	{ zone = "Burning Steppes", mapID = 1428, x = 0.86, y = 0.59, foes = "dragonkin", tribe = "Flamescale", biome = "ash",
+		titles = { "Wings over the steppes", "The brood hunts" } },
+	{ zone = "Dustwallow Marsh", mapID = 1445, x = 0.32, y = 0.64, foes = "dragonkin", tribe = "Firemane", biome = "marsh",
+		titles = { "Fire in the marsh", "Firemane on the move" } },
+	{ zone = "Zul'Gurub", mapID = 1434, x = 0.87, y = 0.77, shift = { 0.03, -0.035 }, foes = "trolls", tribe = "Hakkari", biome = "jungle", lair = "hakkar",
+		titles = { "The Blood God wakes" } },
+}) do table.insert(Data.zones, zone) end
+
+---------------------------------------------------------------- kinds of mission
+-- chance: out of 100, once the first days are over. pay: of the usual gold.
+Data.missions = {
+	clear = { name = "Clear the area", text = "Defeat every enemy.", chance = 40, pay = 1 },
+	rescue = { name = "Rescue", text = "Free the captive before round 8. They will join you.", chance = 20, pay = 0.8 },
+	ritual = { name = "Stop the ritual", text = "Destroy the stone. It keeps calling enemies.", chance = 20, pay = 1.25 },
+	hold = { name = "Hold the line", text = "Survive two more waves.", chance = 20, pay = 1.25 },
+	boss = { name = "Final battle", text = "", chance = 0, pay = 1 },
+}
+Data.missionOrder = { "rescue", "ritual", "hold" }
+
+---------------------------------------------------------------- final bosses
+-- A campaign hunts one of these. foes: the boss's followers, worth two clues instead of one, and seen more often.
+-- To add one: an entry here, a zone with lair = its key, a fighter with boss = true, and its script in Bosses.lua.
+Data.bosses = {
+	hakkar = { name = "Hakkar the Soulflayer", short = "Hakkar", unit = "hakkar", foes = "trolls", map = "temple", clues = 14, guards = 4, level = 4,
+		hunt = "Win missions to find the lair of Hakkar. Troll missions give two clues, the others one.",
+		text = "Slay Hakkar. Spread out, for his blood spreads between fighters. When he gathers blood, get out of his sight.",
+		victory = "The Blood God is dead, and the drums have fallen silent." },
+}
+
+---------------------------------------------------------------- maps
+Data.maps.canyon = {
+	name = "The Narrow Pass",
+	heights = {
+		"22211000001122",
+		"22211000001122",
+		"22110000001112",
+		"11100000000111",
+		"11000000000000",
+		"00000011000000",
+		"00000011000000",
+		"00000000000011",
+		"11000000000011",
+		"11000000000000",
+		"00000000000000",
+		"00000000000000",
+	},
+	props = {
+		"..T..R...R..T.",
+		"......,.......",
+		"...R..,..R....",
+		".R....,...R..R",
+		"...C.,,,..S...",
+		"T..R.,...R...C",
+		"ww...,.R....T.",
+		"www..,,..C....",
+		"R...R.,,...R..",
+		"...C...,.K....",
+		"....R..,..C.T.",
+		"....,,,.......",
+	},
+	squad = { { 2, 2 }, { 1, 1 }, { 2, 1 }, { 1, 2 }, { 3, 1 } },
+	pods = { { { 7, 9 }, { 5, 9 }, { 9, 8 } }, { { 8, 11 }, { 6, 11 }, { 9, 12 } } },
+}
+Data.maps.outpost = {
+	name = "The Old Outpost",
+	heights = {
+		"00000111111000",
+		"00000111111000",
+		"00000111111000",
+		"00000111111000",
+		"00000000000000",
+		"00000000000000",
+		"00110000000000",
+		"00110000001100",
+		"00000000001100",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+	},
+	props = {
+		".T...S.C..S...",
+		"...C........R.",
+		".....S.K..S..T",
+		"T....SR..RS...",
+		"..R....,,.....",
+		"....C..,,..C..",
+		".T.....,,....R",
+		"......R,.R....",
+		"C...R..,....ww",
+		"...K..,,...Cww",
+		".....S,....R..",
+		"....,,,.......",
+	},
+	squad = { { 2, 2 }, { 1, 1 }, { 2, 1 }, { 1, 2 }, { 3, 1 } },
+	pods = { { { 8, 8 }, { 6, 7 }, { 11, 7 } }, { { 7, 11 }, { 9, 11 }, { 9, 10 } } },
+}
+-- boss: where the boss waits. Only for final battles.
+Data.maps.temple = {
+	name = "The Altar of the Blood God",
+	heights = {
+		"00002222220000",
+		"00002222220000",
+		"00001222210000",
+		"00001111110000",
+		"00001111110000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+	},
+	props = {
+		"T.R........R.T",
+		"...S......S...",
+		"T..S......S..T",
+		"R............R",
+		"....S....S....",
+		"..S...,,...S..",
+		"ww....,,....ww",
+		".C..S.,,.S..C.",
+		"......,,......",
+		"..R.C.,,.C.R..",
+		"....,,,,......",
+		"....,,........",
+	},
+	squad = { { 5, 2 }, { 5, 1 }, { 6, 1 }, { 6, 2 }, { 7, 2 } },
+	pods = { { { 6, 8 }, { 9, 8 }, { 7, 7 } }, { { 4, 9 }, { 11, 9 }, { 8, 10 } } },
+	boss = { 7, 11 },
+}

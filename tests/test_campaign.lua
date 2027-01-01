@@ -1,6 +1,6 @@
 -- Campaign rules, saving, and whole campaigns played by the scripted player.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign", "Hall" }) do
+for _, file in ipairs({ "Rules", "Data", "Enemies", "Trees", "Champion", "Battle", "Bosses", "AI", "Campaign", "Hall", "Looks" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign
@@ -36,7 +36,7 @@ assert(not c:CanLaunch(threat.id, {}) and not c:CanLaunch(threat.id, { c.data.ro
 local b = assert(c:Launch(threat.id, { c.data.roster[1].id, c.data.roster[2].id }))
 eq(c.data.day, day + threat.travel)
 assert(not c:CanLaunch(threat.id, { 1 }), "one mission at a time")
-eq(#b.units, 2 + Campaign.Force(threat.danger))
+eq(#b.units, 2 + Campaign.Force(threat.danger, Data.zones[threat.zone].foes))
 b.units[1].dead, b.units[1].hp, b.units[1].killer = true, 0, "Gurubashi Berserker"
 b.units[2].hp, b.units[2].kills = 3, 4
 b.over = "victory"
@@ -94,10 +94,11 @@ c.data.hall.soulwell = nil
 local classes = { "warrior", "hunter", "mage", "priest", "paladin", "rogue", "shaman", "warlock", "druid" }
 local days, won, lost, dead, lasted = 0, 0, 0, 0, 0
 local games, learned, capstones, crafted, built = 16, 0, 0, 0, 0
+local assaults, lairs, lairDay, beaten = 0, 0, 0, 0
 for seed = 1, games do
 	math.randomseed(seed)
 	local g = Campaign.New({ faction = "Alliance", player = { name = "Me", class = classes[seed % 9 + 1] } })
-	local n = 0
+	local n, found = 0, nil
 	while not g.data.over and g.data.day < 60 do
 		while #g.data.roster < 7 do
 			n = n + 1
@@ -130,8 +131,14 @@ for seed = 1, games do
 		local ready = g:Ready()
 		table.sort(ready, function(a, b) if a.xp ~= b.xp then return a.xp > b.xp end return a.id < b.id end)
 		local best
-		for _, t in ipairs(g.data.threats) do if not best or t.danger < best.danger then best = t end end
-		if best and (#ready >= 4 or (#ready >= 3 and best.days <= 1)) then
+		for _, t in ipairs(g.data.threats) do if t.days and (not best or t.danger < best.danger) then best = t end end
+		if g.data.lair then
+			local xp = 0
+			for i = 1, g:Seats() do xp = xp + (ready[i] and ready[i].xp or -50) end
+			if xp / g:Seats() >= 40 or g.data.dread > 75 then best = g.data.threats[1] assaults = assaults + 1 end
+			found = found or g.data.day
+		end
+		if best and (#ready >= 4 or (#ready >= 3 and (best.days or 9) <= 1)) then
 			local squad = {}
 			for i = 1, math.min(g:Seats(), #ready) do squad[i] = ready[i].id end
 			local totems = g:Totems()
@@ -147,14 +154,17 @@ for seed = 1, games do
 			g:Advance(1)
 		end
 		disk(g.data)
-		assert(#g.data.threats <= Campaign.THREATS_MAX and g.data.gold >= 0 and #g.data.roster <= Campaign.ROSTER_MAX)
+		assert(#g.data.threats <= Campaign.THREATS_MAX + 1 and g.data.gold >= 0 and #g.data.roster <= Campaign.ROSTER_MAX)
 	end
 	days, won, lost, dead = days + g.data.day, won + g.data.tally.won, lost + g.data.tally.lost, dead + #g.data.fallen
+	if found then lairs, lairDay = lairs + 1, lairDay + found end
+	if g.data.over == "won" then beaten = beaten + 1 end
 	if not g.data.over then lasted = lasted + 1 end
 end
 print(("      campaigns: %.0f days, %.1f won, %.1f lost, %.1f fallen each; %d/%d alive at day 60"):format(
 	days / games, won / games, lost / games, dead / games, lasted, games))
 
+print(("      lair found in %d, on day %.0f; %d assaults; campaigns won: %d"):format(lairs, lairDay / math.max(1, lairs), assaults, beaten))
 print(("      per campaign: %.1f talents, %.1f capstones, %.1f crafts, %.1f hall upgrades"):format(learned / games, capstones / games, crafted / games, built / games))
 
 -- gear through a mission: coatings are spent, the dead's gear comes home only after a win

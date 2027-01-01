@@ -24,9 +24,11 @@ function Campaign.New(options)
 		version = Campaign.VERSION, faction = options.faction == "Horde" and "Horde" or "Alliance",
 		day = 1, gold = Campaign.START_GOLD, dread = 0, nextId = 1, nextThreat = 2,
 		roster = {}, fallen = {}, threats = {}, news = {},
+		boss = options.boss, clues = 0,
 		stash = {}, recipes = {}, nextItem = 1, hall = {},
 		tally = { won = 0, lost = 0, ignored = 0, kills = 0 },
 	}
+	self:PickBoss()
 	if options.player then self:Enlist(options.player, true) end
 	self:News("The zeppelin is fueled and waiting. Recruit a crew and answer the calls for help.")
 	self:SpawnThreat()
@@ -43,7 +45,37 @@ function Campaign.Load(data, random)
 		data.hall.soulwell, data.soulWait, data.gold = nil, nil, data.gold + 260
 	end
 	for _, fighter in ipairs(data.roster) do fighter.talents, fighter.gear = fighter.talents or {}, fighter.gear or {} end
-	return setmetatable({ data = data, random = random or math.random }, Campaign)
+	local self = setmetatable({ data = data, random = random or math.random }, Campaign)
+	if not data.boss then -- nor a final boss before 0.6
+		data.clues = data.tally.won
+		self:PickBoss()
+		self:Track(0)
+	end
+	return self
+end
+
+function Campaign:PickBoss()
+	if self.data.boss then return end
+	local list = {}
+	for key in pairs(Data.bosses) do list[#list + 1] = key end
+	table.sort(list)
+	self.data.boss = list[self.random(#list)]
+end
+
+-- Clues add up until the boss's lair is found. It then stays on the map until the boss is dead.
+function Campaign:Track(clues)
+	local data = self.data
+	local boss = Data.bosses[data.boss]
+	data.clues = min(boss.clues, data.clues + clues)
+	if data.clues < boss.clues or data.lair then return end
+	for i, zone in ipairs(Data.zones) do
+		if zone.lair == data.boss then
+			data.lair = true
+			table.insert(data.threats, 1, { id = data.nextId, zone = i, title = zone.titles[1], danger = 5, map = boss.map, travel = 2, gold = 500, boss = data.boss, kind = "boss" })
+			data.nextId = data.nextId + 1
+			self:News(("The lair of %s is found: %s. End this when you are ready."):format(boss.short, zone.zone), "warn")
+		end
+	end
 end
 
 function Campaign:News(text, color)
@@ -253,14 +285,29 @@ function Campaign:Threat(id)
 	for i, threat in ipairs(self.data.threats) do if threat.id == id then return threat, i end end
 end
 
+-- Somebody worth saving: a mercenary nobody has met yet, with some experience.
+function Campaign:Captive(danger)
+	local people = {}
+	for offset = 1, 3 do
+		for _, person in ipairs(Data.Mercenaries(self.data.faction, self.data.day + offset * 17)) do
+			if not self:IsKnown(person.name) then people[#people + 1] = person end
+		end
+	end
+	local person = people[self.random(#people)] or { name = "A stranger", class = "warrior" }
+	return { name = person.name, class = person.class, race = person.race, sex = person.sex, xp = Campaign.LEVELS[min(5, danger + 1)] }
+end
+
 function Campaign:SpawnThreat()
 	local data = self.data
-	if #data.threats >= Campaign.THREATS_MAX then return end
+	if #data.threats - (data.lair and 1 or 0) >= Campaign.THREATS_MAX then return end
 	local open = {}
 	for i, zone in ipairs(Data.zones) do
 		local busy = false
 		for _, threat in ipairs(data.threats) do if threat.zone == i then busy = true end end
-		if not busy then open[#open + 1] = i end
+		if not busy and not zone.lair then
+			open[#open + 1] = i
+			if zone.foes == Data.bosses[data.boss].foes then open[#open + 1] = i end -- the boss's followers are busier
+		end
 	end
 	if #open == 0 then return end
 	local index = open[self.random(#open)]
@@ -268,21 +315,31 @@ function Campaign:SpawnThreat()
 	local danger = max(1, min(5, 1 + floor((data.day - 1) / 12) + self.random(0, 1) - (data.day <= 4 and 1 or 0)))
 	local home = Data.home[data.faction]
 	local distance = ((zone.x - home.x) ^ 2 + (zone.y - home.y) ^ 2) ^ 0.5
-	local maps = { "ruins", "hollow", "graves" }
+	local maps = { "ruins", "hollow", "graves", "canyon", "outpost" }
 	local threat = {
 		id = data.nextId, zone = index, title = zone.titles[self.random(#zone.titles)],
 		danger = danger, map = maps[self.random(#maps)], travel = distance < 0.25 and 1 or distance < 0.5 and 2 or 3,
 		days = self.random(6, 9) + 2 * self:Level("scrying"), gold = 40 + danger * 25 + self.random(0, 4) * 5,
 	}
 	data.nextId = data.nextId + 1
+	threat.kind = "clear"
+	if data.day > 3 then
+		local roll = self.random(100)
+		for _, kind in ipairs(Data.missionOrder) do
+			if roll > 0 and roll <= Data.missions[kind].chance then threat.kind = kind end
+			roll = roll - Data.missions[kind].chance
+		end
+	end
+	if threat.kind == "rescue" then threat.captive = self:Captive(danger) end
+	threat.gold = floor(threat.gold * Data.missions[threat.kind].pay / 5 + 0.5) * 5
 	table.insert(data.threats, threat)
 	self:News(zone.zone .. ": " .. threat.title .. ".", "warn")
 	return threat
 end
 
 -- danger 1..5 to enemy count and level.
-function Campaign.Force(danger)
-	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 4, 5, 7 })[danger]
+function Campaign.Force(danger, foes)
+	return ({ 4, 5, 5, 6, 6 })[danger] + (foes and Data.foes[foes].more or 0), ({ 1, 2, 3, 5, 6 })[danger]
 end
 
 function Campaign.DreadFor(danger) return 8 + danger * 3 end
@@ -302,7 +359,7 @@ function Campaign:Advance(days, locked)
 		end
 		for i = #data.threats, 1, -1 do
 			local threat = data.threats[i]
-			if threat.id ~= locked then
+			if threat.id ~= locked and threat.days then
 				threat.days = threat.days - 1
 				if threat.days <= 0 then
 					table.remove(data.threats, i)
@@ -373,8 +430,15 @@ function Campaign:Launch(threatId, squad, look)
 		end
 	end
 	local zone = Data.zones[threat.zone]
-	local enemies, level = Campaign.Force(threat.danger)
+	local enemies, level = Campaign.Force(threat.danger, zone.foes)
+	if threat.boss then enemies, level = Data.bosses[threat.boss].guards, Data.bosses[threat.boss].level end
+	local captive
+	if threat.captive then
+		local hp, aim, rank = Campaign.Strength({ class = threat.captive.class, xp = threat.captive.xp })
+		captive = { name = threat.captive.name, class = threat.captive.class, maxHp = hp, aim = aim, level = rank, display = look and look(threat.captive) or 0 }
+	end
 	return Battle.New({
+		mission = threat.kind, captive = captive, boss = threat.boss,
 		squad = fighters, support = support, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
 		enemies = enemies, level = level, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
 	})
@@ -390,7 +454,7 @@ function Campaign:Finish(battle)
 	local zone = Data.zones[threat.zone].zone
 	local won = battle.over == "victory"
 	local report = { won = won, zone = zone, gold = 0, dread = 0, fallen = {}, raised = {}, wounded = {} }
-	table.remove(data.threats, index)
+	if won or not threat.boss then table.remove(data.threats, index) end
 
 	for _, unit in ipairs(battle.units) do
 		local fighter = unit.fighter and self:Fighter(unit.fighter)
@@ -424,6 +488,25 @@ function Campaign:Finish(battle)
 		data.gold = data.gold + report.gold
 		data.tally.won = data.tally.won + 1
 		self:Loot(threat, report)
+		if threat.boss then
+			data.over = "won"
+			self:News(Data.bosses[threat.boss].victory, "good")
+			report.over = data.over
+			return report
+		end
+		local captive = battle:Find(function(unit) return unit.guest end)
+		if threat.captive and captive then
+			if #data.roster < Campaign.ROSTER_MAX and not self:IsKnown(threat.captive.name) then
+				self:Enlist(threat.captive).xp = threat.captive.xp
+				report.joined = threat.captive.name
+				self:News(threat.captive.name .. " is rescued, and joins the crew.", "good")
+			else
+				data.gold, report.gold = data.gold + 40, report.gold + 40
+				self:News(threat.captive.name .. " is rescued, and pays 40 gold in thanks.", "good")
+			end
+		end
+		report.clues = Data.zones[threat.zone].foes == Data.bosses[data.boss].foes and 2 or 1
+		if data.lair then report.clues = nil else self:Track(report.clues) end
 		self:News(("%s is safe again. %d gold earned."):format(zone, report.gold), "good")
 	else
 		report.dread = Campaign.DreadFor(threat.danger)

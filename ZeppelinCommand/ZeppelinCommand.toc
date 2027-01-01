@@ -2,7 +2,7 @@
 ## Title: Zeppelin Command
 ## Notes: Lead your guildies by zeppelin in turn-based battles, for flights and dungeon queues. Type /zc to play.
 ## Author: Starbimkrieg
-## Version: 0.5.1
+## Version: 0.6.0
 ## IconTexture: Interface\Icons\INV_Misc_Bomb_04
 ## SavedVariables: ZeppelinCommandDB
 ## SavedVariablesPerCharacter: ZeppelinCommandCharDB
@@ -10,9 +10,11 @@
 
 Game\Rules.lua
 Game\Data.lua
+Game\Enemies.lua
 Game\Trees.lua
 Game\Champion.lua
 Game\Battle.lua
+Game\Bosses.lua
 Game\AI.lua
 Game\Campaign.lua
 Game\Hall.lua

@@ -146,9 +146,34 @@ end
 
 ---------------------------------------------------------------- battles
 -- A one-off fight outside the campaign.
-function Game:NewBattle()
+-- what: an enemy such as "ogres", a kind of mission such as "rescue", or a boss such as "hakkar".
+function Game:NewBattle(what)
 	self.campaignBattle = nil
-	self:StartBattle(Battle.New({ faction = UnitFactionGroup("player"), place = "Gurubashi Ruins, Stranglethorn Vale" }))
+	local faction = UnitFactionGroup("player")
+	local options = { faction = faction, place = "Gurubashi Ruins, Stranglethorn Vale" }
+	local boss = Data.bosses[what]
+	for _, zone in ipairs(Data.zones) do
+		if zone.lair == what or Data.foes[what] and zone.foes == what then
+			options.foes, options.tribe, options.biome, options.place = zone.foes, zone.tribe, zone.biome, zone.zone
+			options.map = boss and boss.map or ({ "ruins", "hollow", "graves", "canyon", "outpost" })[math.random(5)]
+			break
+		end
+	end
+	options.enemies = 5 + (options.foes and Data.foes[options.foes].more or 0)
+	if Data.missions[what] and what ~= "boss" then
+		options.mission = what
+		options.captive = { name = "Captive", class = "rogue", display = Data.Look(faction, "rogue"), level = 1 }
+	end
+	if boss then -- a seasoned crew, since he is no match for beginners
+		options.boss, options.enemies, options.level, options.squad = what, boss.guards, boss.level, {}
+		for i, class in ipairs({ "warrior", "hunter", "mage", "priest", "paladin" }) do
+			local def = Data.fighters[class]
+			options.squad[i] = { class = class, name = def[faction] and def[faction].name or def.title, display = Data.Look(faction, class),
+				maxHp = def.hp + 7, aim = def.aim + 15, level = 6, talents = {}, gear = {} }
+			for _, talent in ipairs(Data.talents[class][1]) do options.squad[i].talents[talent.id] = true end
+		end
+	end
+	self:StartBattle(Battle.New(options))
 end
 
 function Game:StartBattle(battle)
@@ -615,7 +640,7 @@ end
 
 function Game:Tooltip(unit, x, y)
 	local tile = x and self.battle.map.tiles[x][y]
-	if not unit and not (tile and (tile.object or tile.fire)) then GameTooltip:Hide() return end
+	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava")) then GameTooltip:Hide() return end
 	GameTooltip:SetOwner(Board.frame, "ANCHOR_CURSOR")
 	if unit then
 		local color = Units:Color(unit)
@@ -627,6 +652,7 @@ function Game:Tooltip(unit, x, y)
 		GameTooltip:AddLine((tile.object.cover == 2 and "Full cover (-40 aim)" or "Half cover (-20 aim)")
 			.. (tile.object.explodes and ", explosive" or ""), 1, 1, 1)
 	end
+	if tile.ground == "lava" then GameTooltip:AddLine("Lava: 2 damage to anyone here", 1, 0.45, 0.2) end
 	if tile.fire then GameTooltip:AddLine("Burning: 2 damage to anyone here", 1, 0.45, 0.2) end
 	GameTooltip:Show()
 end
@@ -806,6 +832,8 @@ end
 function play.summon(game, e)
 	local view = Units:Add(e.unit)
 	Units:Place(view)
+	if not e.unit.visible then return end
+	game:LookAt(e.x, e.y)
 	game:Flash(e.x, e.y, { 0.7, 0.5, 1 }, 200, 0.7)
 	HUD:UpdateSquad(game.battle, game.selected)
 	return 0.6
@@ -842,7 +870,8 @@ end
 
 function play.status(game, e)
 	local view = Units.views[e.unit.id]
-	game:Float(view, e.text, 1, 0.8, 0.3)
+	if view.rest and not e.unit.status.bound and not view.dead then view.rest = nil Units:Play(view, ANIM.stand) end
+	if view.visible then game:Float(view, e.text, 1, 0.8, 0.3) end
 	Units:UpdatePlate(view)
 	return 0.3
 end
@@ -1051,7 +1080,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 		if Game.campaign and Game.campaign.data.mission then
 			say("finish the current battle first.")
 		elseif Game.mode and not Screens.flight then
-			Game:NewBattle()
+			Game:NewBattle(value ~= "" and value or nil)
 		end
 	elseif command == "camp" then
 		if Game.mode == "battle" and not Game.campaignBattle then Game:ShowCamp() end
@@ -1088,7 +1117,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: skirmish (a one-off fight), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue or hakkar), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 
