@@ -1,7 +1,7 @@
 -- A small stand-in for the WoW UI: frames, anchors, draw order, and a ModelScene with a real
 -- projection. Enough to drive the whole addon and to dump what would be on screen.
 local clock, all = 0, {}
-MOCK = { all = all, scale = 0.71, mouse = { 0, 0 }, combat = false, models = true, project = "pixels" }
+MOCK = { all = all, scale = 0.71, mouse = { 0, 0 }, combat = false, models = true, project = "pixels", axis = -1 }
 local noop = function() end
 local Region = {}
 local function class(base) local c = setmetatable({}, { __index = base }); c.__index = c; return c end
@@ -126,6 +126,8 @@ function Scene:CreateActor() self.actor = setmetatable({}, Actor) return self.ac
 function Scene:SetCameraFieldOfView(f) self.fov = f end
 function Scene:SetCameraPosition(x, y, z) self.cam = { x, y, z } end
 function Scene:SetCameraOrientationByAxisVectors(...) self.axes = { ... } end
+function Scene:SetLightType(t) self.lightType = t end
+function Scene:SetLightDirection(x, y, z) assert(z < 0, "lit from below"); self.light = { x, y, z } end
 Scene.SetCameraNearClip, Scene.SetCameraFarClip = noop, noop
 function Scene:Project3DPointTo2D(x, y, z)
 	if MOCK.project == "none" then return end
@@ -136,7 +138,8 @@ function Scene:Project3DPointTo2D(x, y, z)
 	w, h = w * MOCK.scale, h * MOCK.scale
 	-- Deliberately not the addon's own guess: vertical field of view here.
 	local k = h / 2 / math.tan(self.fov / 2)
-	return w / 2 + dot(4) / dot(1) * k, h / 2 + dot(7) / dot(1) * k, 0.5
+	-- As seen in the 1.60.1 client: the "right" vector is really the left one.
+	return w / 2 + MOCK.axis * dot(4) / dot(1) * k, h / 2 + dot(7) / dot(1) * k, 0.5
 end
 
 function CreateFrame(kind, name, parent)

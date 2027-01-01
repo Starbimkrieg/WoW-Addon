@@ -16,10 +16,11 @@ local function setupScene(scene)
 	scene:SetAllPoints(Board.frame)
 	scene:EnableMouse(false)
 	local function try(method, ...) if scene[method] then pcall(scene[method], scene, ...) end end
+	try("ClearFog")
 	try("SetLightVisible", true)
-	try("SetLightType", 1)
-	try("SetLightDirection", 0.45, 0.25, -0.85)
-	try("SetLightAmbientColor", 0.62, 0.62, 0.66)
+	-- A point light has no position here and leaves every model black; it must be directional.
+	try("SetLightType", Enum and Enum.ModelLightType and Enum.ModelLightType.Directional or 0)
+	try("SetLightAmbientColor", 0.7, 0.7, 0.74)
 	try("SetLightDiffuseColor", 1, 0.95, 0.82)
 end
 

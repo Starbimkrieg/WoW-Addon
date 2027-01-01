@@ -2,7 +2,7 @@
 ## Title: Zeppelin Command
 ## Notes: Turn-based squad tactics for flights and dungeon queues. Type /zc to play.
 ## Author: Starbimkrieg
-## Version: 0.1.0
+## Version: 0.1.1
 ## IconTexture: Interface\Icons\INV_Misc_Bomb_04
 ## SavedVariables: ZeppelinCommandDB
 ## AddonCompartmentFunc: ZeppelinCommand_Toggle

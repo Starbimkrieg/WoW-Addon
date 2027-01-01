@@ -14,6 +14,7 @@ Camera.turn = 0            -- quarter turns
 Camera.zoom = 1
 Camera.focus = { x = 0, y = 0, z = 0 }
 Camera.distance = 40
+Camera.side = -1           -- the client's "right" axis points left; Calibrate flips this if not
 Camera.status = "not calibrated"
 
 function Camera:Init(board, map)
@@ -44,11 +45,18 @@ end
 
 function Camera:Apply(scene)
 	local f, r, u = self.forward, self.right, self.up
+	local s = self.side
 	scene:SetCameraFieldOfView(self.FOV)
 	scene:SetCameraNearClip(0.5)
 	scene:SetCameraFarClip(400)
 	scene:SetCameraPosition(self.x, self.y, self.z)
-	scene:SetCameraOrientationByAxisVectors(f[1], f[2], f[3], r[1], r[2], r[3], u[1], u[2], u[3])
+	scene:SetCameraOrientationByAxisVectors(f[1], f[2], f[3], s * r[1], s * r[2], s * r[3], u[1], u[2], u[3])
+	-- Light falls from over the camera's shoulder, so the side we see is the lit one.
+	if scene.SetLightDirection then
+		local x, y, z = f[1] + r[1] * 0.45, f[2] + r[2] * 0.45, f[3] * 0.9
+		local length = sqrt(x * x + y * y + z * z)
+		scene:SetLightDirection(x / length, y / length, z / length)
+	end
 end
 
 local function tangents(self, wx, wy, wz)
@@ -75,6 +83,15 @@ end
 
 -- Fit cx, cy, kx, ky to the client's own projection. Returns true when it worked.
 function Camera:Calibrate(scene)
+	local worked = self:Measure(scene)
+	if worked and self.kx < 0 then -- a mirrored picture also turns models inside out
+		self.side = -self.side
+		worked = self:Measure(scene)
+	end
+	return worked
+end
+
+function Camera:Measure(scene)
 	self:Default("estimated (no projection from the client)")
 	if not (scene and scene.Project3DPointTo2D) then return false end
 	self:Apply(scene)
@@ -117,7 +134,7 @@ function Camera:Calibrate(scene)
 		end
 	end
 	-- Measured from the screen corner instead: keep the size, centre it ourselves.
-	self.kx, self.ky = abs(kx) / scale, abs(ky) / scale
+	self.kx, self.ky = kx / scale, abs(ky) / scale
 	self.status = "calibrated (centre assumed)"
 	return true
 end

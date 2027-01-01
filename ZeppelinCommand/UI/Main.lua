@@ -317,8 +317,13 @@ function Game:Click()
 		else
 			HUD:SetHint("No clear attack on " .. over.name .. " from here.")
 		end
-	elseif hover.x and battle:Move(unit, hover.x, hover.y) then
-		self:Refresh()
+	elseif hover.x then
+		if battle:Move(unit, hover.x, hover.y) then
+			self:Refresh()
+		else
+			HUD:SetHint(battle.map.tiles[hover.x][hover.y].object and "Something is in the way there."
+				or unit.name .. " can't reach that tile this turn.")
+		end
 	end
 end
 
@@ -468,12 +473,31 @@ function Game:UpdateHover()
 	if old and old.x == x and old.y == y and old.unit == unit then return end
 	self.hover = { x = x, y = y, unit = unit }
 	self:Tooltip(unit, x, y)
-	if not self:PlayersTurn() then return end
+	if not self:PlayersTurn() then Board:SetCursor() return end
+	self:PointAt(x, y, unit)
 	if self.ability then
 		if self.ability.radius and not self.spot then self:Refresh() end
 		return
 	end
 	self:PreviewMove(x, y)
+end
+
+-- Green: a click here does something. Red: it can't. White: selects a fighter.
+function Game:PointAt(x, y, unit)
+	if not x or not self.selected then Board:SetCursor() return end
+	local battle, mover, ability = self.battle, self.selected, self.ability
+	local good
+	if ability then
+		good = (unit and battle:CanTarget(mover, ability, unit)) or battle:CanTargetTile(mover, ability, x, y)
+			or battle:CanShootObject(mover, ability, x, y)
+	elseif unit then
+		if unit.side == "player" then Board:SetCursor(x, y, 1, 1, 1) return end
+		good = battle:CanTarget(mover, Data.abilities[mover.basic], unit)
+	else
+		local node = self.nodes and self.nodes[Rules.Key(x, y)]
+		good = node and node.stop and node.from
+	end
+	if good then Board:SetCursor(x, y, 0.4, 1, 0.4) else Board:SetCursor(x, y, 1, 0.25, 0.2) end
 end
 
 -- Path, cover and sightlines for the tile under the cursor.
@@ -873,6 +897,7 @@ function Game:Update(elapsed)
 	local played = false
 	while self.wait <= 0 and self.index <= #self.battle.events do
 		if not played then
+			Board:SetCursor()
 			Board:ClearMarks()
 			Board:ClearRings()
 			self:MarkCover()
@@ -920,6 +945,11 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 	elseif command == "debug" then
 		say("camera " .. Camera.status)
 		print(Camera.raw or "no projection data")
+		local scene = Units.probe
+		if scene and scene.GetLightType then
+			print(("light type %s, visible %s, ambient %.2f, diffuse %.2f, side %d"):format(tostring(scene:GetLightType()),
+				tostring(scene:IsLightVisible()), (scene:GetLightAmbientColor()), (scene:GetLightDiffuseColor()), Camera.side))
+		end
 		print("client " .. table.concat({ GetBuildInfo() }, " "))
 		for _, view in pairs(Units.views or {}) do
 			print(("%s: display %s, accepted %s, loaded %s"):format(

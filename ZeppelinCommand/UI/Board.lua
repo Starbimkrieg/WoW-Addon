@@ -76,6 +76,8 @@ local function makeCell(self)
 	cell.rune = newTexture(cell, "rune", "BORDER", 3)
 	cell.rune:SetVertexColor(1, 0.45, 0.15, 0.9)
 	cell.dot = newTexture(cell, "dot", "BORDER", 4)
+	cell.cursor = newTexture(cell, "tile", "BORDER", 5, "ADD")
+	cell.cursor:Hide()
 	cell.boxA = newTexture(cell, "crate", "ARTWORK", 0)
 	cell.boxB = newTexture(cell, "crate", "ARTWORK", 0)
 	cell.boxTop = newTexture(cell, "crate", "ARTWORK", 1)
@@ -103,7 +105,7 @@ function Board:Load(battle)
 			cell.top:SetTexture(MEDIA .. tile.ground)
 			local shade = 0.84 + tile.height * 0.08
 			cell.top:SetVertexColor(shade, shade, shade)
-			for _, key in ipairs({ "mark", "area", "ring", "rune", "dot" }) do cell[key]:Hide() end
+			for _, key in ipairs({ "mark", "area", "ring", "rune", "dot", "cursor" }) do cell[key]:Hide() end
 			cell:SetAlpha(1)
 			self.cells[Rules.Key(x, y)] = cell
 			self.order[#self.order + 1] = cell
@@ -183,6 +185,7 @@ function Board:LayoutCell(cell)
 	setQuad(frame, cell.edge, c[1], c[2], c[4], c[3])
 	setQuad(frame, cell.mark, c[1], c[2], c[4], c[3])
 	setQuad(frame, cell.area, c[1], c[2], c[4], c[3])
+	setQuad(frame, cell.cursor, c[1], c[2], c[4], c[3])
 	setQuad(frame, cell.ring, c[1], c[2], c[4], c[3])
 	setQuad(frame, cell.rune, c[1], c[2], c[4], c[3])
 	local d = 0.13
@@ -260,17 +263,27 @@ function Board:Mark(x, y, key, r, g, b, a)
 	cell[key]:Show()
 end
 
+-- Outline of the tile under the mouse, so it is always clear what a click will hit.
+function Board:SetCursor(x, y, r, g, b)
+	if self.pointed then self.pointed.cursor:Hide() self.pointed = nil end
+	local cell = x and self:Cell(x, y)
+	if not cell then return end
+	cell.cursor:SetVertexColor(r, g, b, 1)
+	cell.cursor:Show()
+	self.pointed = cell
+end
+
 function Board:ClearRings()
 	for _, cell in ipairs(self.order) do cell.ring:Hide() end
 end
 
 local function inside(px, py, corners)
-	local sign
+	local sign -- nil until known; false is a real answer (the other winding)
 	for i = 1, 4 do
 		local a, b = corners[i], corners[i % 4 + 1]
 		local cross = (b[1] - a[1]) * (py - a[2]) - (b[2] - a[2]) * (px - a[1])
 		if cross ~= 0 then
-			if sign and (cross > 0) ~= sign then return false end
+			if sign ~= nil and (cross > 0) ~= sign then return false end
 			sign = cross > 0
 		end
 	end

@@ -53,6 +53,32 @@ for _ = 1, 4 do
 end
 Camera.zoom = 1; Game:Zoom(-1)
 
+-- Sweep the cursor over the board: it must always name the tile drawn there. Also in a mirrored
+-- picture, which once made one tile swallow every click.
+local function sweep()
+	local checked = 0
+	for x = 1, 14 do for y = 1, 12 do
+		local cell = Board:Cell(x, y)
+		if cell.height == 0 and not cell.object then
+			local p = Board.Point(x, y, 0)
+			local px, py = Board:Pick(p[1], p[2])
+			local front = px and Board:Cell(px, py)
+			assert(front and ((px == x and py == y) or front.height > 0), ("cursor on %d,%d picked %s,%s"):format(x, y, tostring(px), tostring(py)))
+			checked = checked + 1
+		end
+	end end
+	assert(checked > 60)
+	assert(not Board:Pick(5, 690) and not Board:Pick(1150, 5), "nothing is picked off the map")
+end
+assert(Camera.kx > 0, "the picture is not mirrored")
+assert(Units.probe.lightType == 0, "directional light")
+sweep()
+Camera.kx = -Camera.kx; Game:Reproject(); sweep()
+Camera.kx = -Camera.kx; Game:Reproject()
+MOCK.axis = 1; Camera:Calibrate(Units.probe); assert(Camera.kx > 0 and Camera.side == 1, "other axis convention")
+MOCK.axis = -1; Camera:Calibrate(Units.probe); assert(Camera.kx > 0 and Camera.side == -1)
+Game:Reproject()
+
 -- A click moves the selected fighter and spends an action.
 local unit = Game.selected
 local goal
