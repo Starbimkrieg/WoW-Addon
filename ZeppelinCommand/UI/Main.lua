@@ -121,7 +121,7 @@ function Game:Look(person)
 end
 
 function Game:Deploy(threat, squad)
-	local battle = self.campaign:Launch(threat, squad, function(fighter) return self:Look(fighter) end)
+	local battle = self.campaign:Launch(threat, squad, function(fighter) return self:Look(fighter) end, true)
 	if not battle then Screens:Show() return end
 	self.campaignBattle = true
 	self:StartBattle(battle)
@@ -174,6 +174,7 @@ function Game:NewBattle(what)
 			for _, talent in ipairs(Data.talents[class][1]) do options.squad[i].talents[talent.id] = true end
 		end
 	end
+	options.deploy = true
 	self:StartBattle(Battle.New(options))
 end
 
@@ -204,7 +205,7 @@ function Game:StartBattle(battle)
 	local lead = battle:Living("player")[1] or battle.units[1]
 	Camera.focus.x, Camera.focus.y = Camera:World(lead.x + 2, lead.y + 2)
 	self:Reproject()
-	HUD:SetTurn(battle.side, battle.round)
+	HUD:SetTurn(battle.side, battle.round, battle.deploying)
 	HUD:SetSupport(battle)
 	HUD:Log("The enemy is out there somewhere. Move up, and stay in cover.", "warn")
 	self:SelectNext()
@@ -215,11 +216,21 @@ function Game:Busy()
 end
 
 function Game:PlayersTurn()
-	return self.battle.side == "player" and not self.battle.over and not self:Busy()
+	return self.battle.side == "player" and not self.battle.over and not self.battle.deploying and not self:Busy()
+end
+
+-- Before the first turn, while the squad is being placed.
+function Game:Deploying() return self.battle.deploying and not self:Busy() or false end
+
+function Game:Begin()
+	if not self:Deploying() then return end
+	self.battle:Begin()
+	HUD:SetTurn(self.battle.side, self.battle.round)
+	self.settled = false
 end
 
 function Game:Select(unit)
-	if unit.dead or unit.side ~= "player" or not self:PlayersTurn() then return end
+	if unit.dead or unit.side ~= "player" or not (self:PlayersTurn() or self:Deploying()) then return end
 	self.selected = unit
 	self:LookAt(unit.x, unit.y)
 	self:ClearAbility()
@@ -294,6 +305,7 @@ end
 function Game:Cancel() if self.ability then self:ClearAbility() end end
 
 function Game:EndTurn()
+	if self:Deploying() then self:Begin() return end
 	if not self:PlayersTurn() then return end
 	self.battle:EndSide()
 	self:ClearAbility()
@@ -316,7 +328,7 @@ function Game:MouseUp(which)
 	self.press = nil
 	if not press or press.which ~= which or press.dragged then return end
 	if which == "RightButton" then self:Cancel() return end
-	if which == "LeftButton" and self:PlayersTurn() then self:Click() end
+	if which == "LeftButton" and self:Deploying() then self:ClickZone() elseif which == "LeftButton" and self:PlayersTurn() then self:Click() end
 end
 
 function Game:Drag()
@@ -389,6 +401,17 @@ function Game:Reproject()
 	self.hoverX = nil
 end
 
+-- Placing the squad: pick a fighter, then a green tile.
+function Game:ClickZone()
+	local unit, hover = self.selected, self.hover
+	if not hover or not hover.x then return end
+	if hover.unit and hover.unit.side == "player" then
+		if not hover.unit.status.bound then self:Select(hover.unit) end
+	elseif unit and not self.battle:Place(unit, hover.x, hover.y) then
+		HUD:SetHint("Fighters can only start on the green tiles.")
+	end
+end
+
 function Game:Click()
 	local battle, unit, hover = self.battle, self.selected, self.hover
 	if not unit or not hover then return end
@@ -444,7 +467,8 @@ function Game:KeyDown(key)
 		if number and number >= 1 and number <= 8 then self:PressAbility(number)
 		elseif key == "Q" then self:Rotate(1)
 		elseif key == "E" then self:Rotate(-1)
-		elseif key == "TAB" and self:PlayersTurn() then
+		elseif (key == "SPACE" or key == "ENTER") and self:Deploying() then self:Begin()
+		elseif key == "TAB" and (self:PlayersTurn() or self:Deploying()) then
 			if self.ability and self.target then self:CycleTarget() else self:SelectNext() end
 		elseif (key == "SPACE" or key == "ENTER") and self.ability then self:Confirm()
 		elseif key == "ESCAPE" then
@@ -469,7 +493,15 @@ function Game:Refresh()
 	for _, view in pairs(Units.views) do Units:SetSight(view, nil) end
 	HUD:UpdateSquad(battle, unit)
 	HUD:UpdateActions(battle, unit, self.ability, not free)
-	self.nodes = nil
+	self.nodes, self.zone = nil, nil
+	if self:Deploying() then
+		self.zone = battle:Zone()
+		for _, tile in pairs(self.zone) do Board:Mark(tile.x, tile.y, "mark", 0.3, 0.9, 0.35, 0.5) end
+		if unit then Board:Mark(unit.x, unit.y, "ring", 0.4, 1, 0.4) end
+		HUD:HideTarget()
+		HUD:SetHint("Click a fighter, then a green tile to place them. Press Begin when you're ready.")
+		return
+	end
 	if not free or not unit or unit.dead then HUD:SetHint("") HUD:HideTarget() return end
 	Board:Mark(unit.x, unit.y, "ring", 0.4, 1, 0.4)
 	local ability = self.ability
@@ -589,6 +621,12 @@ function Game:UpdateHover()
 	if old and old.x == x and old.y == y and old.unit == unit then return end
 	self.hover = { x = x, y = y, unit = unit }
 	self:Tooltip(unit, x, y)
+	if self:Deploying() then
+		local spot = x and self.zone and self.zone[Rules.Key(x, y)]
+		if not x then Board:SetCursor() elseif spot then Board:SetCursor(x, y, 0.4, 1, 0.4) else Board:SetCursor(x, y, 1, 0.25, 0.2) end
+		if spot then self:MarkCover(x, y) else self:MarkCover() end
+		return
+	end
 	if not self:PlayersTurn() then Board:SetCursor() return end
 	self:PointAt(x, y, unit)
 	if self.ability then
@@ -646,6 +684,8 @@ function Game:Tooltip(unit, x, y)
 	if unit then
 		local color = Units:Color(unit)
 		GameTooltip:AddLine(unit.name, color[1], color[2], color[3])
+		local elite = unit.elite and Data.Elite[unit.elite]
+		if elite then GameTooltip:AddLine("Elite: " .. elite.text, 1, 0.6, 0.2) end
 		GameTooltip:AddLine(("Health %d/%d   Aim %d   Move %d%s"):format(
 			unit.hp, unit.maxHp, unit.aim, self.battle:MoveAllowance(unit), unit.armor > 0 and "   Armor " .. unit.armor or ""), 1, 1, 1)
 	elseif tile.object then
@@ -771,6 +811,22 @@ function play.sight(_, e)
 	view.x, view.y = e.x, e.y
 	view.height = Units.map.tiles[e.x][e.y].height
 	Units:Place(view)
+end
+
+function play.place(game, e)
+	local view = Units.views[e.unit.id]
+	view.x, view.y, view.height = e.x, e.y, Units.map.tiles[e.x][e.y].height
+	Units:Place(view)
+	game:Flash(e.x, e.y, { 0.4, 1, 0.5 }, 110, 0.35)
+	return 0.05
+end
+
+-- Reinforcements come over the edge of the map: show where.
+function play.wave(game, e)
+	game:LookAt(e.x, e.y, true)
+	game:Flash(e.x, e.y, { 1, 0.3, 0.2 }, 260, 1.1)
+	sound("RAID_WARNING")
+	return 1
 end
 
 function play.alert(game, e)

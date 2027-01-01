@@ -114,6 +114,19 @@ Data.foes.silithid = { plural = "silithid", more = 2, order = { "silithid_swarme
 Data.foes.dwarves = { plural = "dwarves", order = { "iron_marksman", "iron_slaver", "iron_steamsmith", "iron_golem", "iron_slaver", "iron_marksman" } }
 Data.foes.dragonkin = { plural = "dragonkin", order = { "dragon_broodling", "dragon_spawn", "dragon_wyrmkin", "dragon_broodling", "dragon_spawn", "dragon_broodling" } }
 
+-- Elites turn up once the guild has grown strong: one trait each, on top of more health and aim.
+Data.elites = {
+	{ id = "frenzied", name = "Frenzied", text = "Hits for 2 more once badly hurt.", perks = { enrages = true } },
+	{ id = "ironhide", name = "Ironhide", text = "Takes 1 less damage from every hit.", armor = 1 },
+	{ id = "swift", name = "Swift", text = "Moves 2 tiles further and is harder to hit.", move = 2, dodge = 10 },
+	{ id = "vampiric", name = "Vampiric", text = "Heals for half the damage it deals.", perks = { leech = 0.5 } },
+	{ id = "venomous", name = "Venomous", text = "Its hits keep hurting for two turns.", perks = { burn = 100 } },
+	{ id = "warded", name = "Warded", text = "A shield soaks up the first 4 damage.", absorb = 4 },
+	{ id = "spiked", name = "Spiked", text = "Melee attackers take 1 damage.", perks = { thorns = 1 } },
+}
+Data.Elite = {}
+for _, elite in ipairs(Data.elites) do Data.Elite[elite.id] = elite end
+
 ---------------------------------------------------------------- lands
 Data.biomes.ash = { grass = "ash", tree = "deadtree", lava = true }
 Data.biomes.hive = { grass = "sand", tree = "deadtree", water = { 0.7, 1, 0.3 } }

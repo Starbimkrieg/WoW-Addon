@@ -6,7 +6,8 @@ Dread from swallowing the world. The dead stay dead, and a lost campaign starts 
 Fighters level up into talents, wear weapons, chests and trinkets won on
 missions, and have their weapons upgraded from recipes their enemies carry.
 Trolls, furbolgs, undead, satyrs, ogres, silithid, Dark Iron dwarves and dragonkin each fight their own way. Missions
-range from clearing an area to freeing captives, stopping rituals and holding out against waves. Every victory brings you
+range from clearing an area to freeing captives, stopping rituals and holding out against waves. You place your squad before each battle.
+Enemies rally against a guild that grows strong: more of them, tougher, and led by elites with traits. Every victory brings you
 closer to the lair of the final boss (Hakkar, for now): beat him and the campaign is won.
 Gold builds up the guild hall: better healing, pay, loot and recruits, a fifth seat on the zeppelin, and totems,
 and class blessings to take along.

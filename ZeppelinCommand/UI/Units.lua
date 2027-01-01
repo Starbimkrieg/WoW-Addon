@@ -312,6 +312,8 @@ function Units:UpdatePlate(view)
 	for _, entry in ipairs(NOTES) do
 		if unit.status[entry[1]] then note = (note and note .. " " or "") .. entry[2] end
 	end
+	local elite = unit.elite and "|cffff9933" .. ZC.Data.Elite[unit.elite].name .. "|r"
+	if elite then note = elite .. (note and " " .. note or "") end
 	plate.note:SetText(view.sight or note or "")
 end
 

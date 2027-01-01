@@ -328,7 +328,9 @@ function Screens:RefreshMap()
 
 	local threat = self.threat and campaign:Threat(self.threat)
 	if threat then
-		local zone, enemies = Data.zones[threat.zone], Campaign.Force(threat.danger, Data.zones[threat.zone].foes)
+		local zone = Data.zones[threat.zone]
+		local enemies, _, elites = Campaign.Force(threat.danger, zone.foes, campaign:Might())
+		if threat.boss then _, _, elites = Campaign.BossForce(threat.boss, campaign:Might()) end
 		local lessons = {}
 		for _, recipe in ipairs(Data.recipes) do
 			if recipe.foes == zone.foes and not campaign:Knows(recipe) then lessons[#lessons + 1] = recipe.name end
@@ -341,8 +343,9 @@ function Screens:RefreshMap()
 			"|cffffd100" .. kind.name .. ":|r " .. (threat.boss and Data.bosses[threat.boss].text
 				or captive and ("Free %s, a level %d %s, before round %d, and they join you."):format(captive.name, Campaign.LevelFor(captive.xp),
 					Data.fighters[captive.class].title:lower(), ZC.Battle.EXECUTION) or kind.text),
-			threat.boss and "Foes: " .. Data.bosses[threat.boss].name .. " and his faithful"
-				or ("Foes: about %d %s %s"):format(enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural),
+			threat.boss and "Foes: " .. Data.bosses[threat.boss].name .. " and his faithful" .. (elites > 0 and (", %d of them elite"):format(elites) or "")
+				or ("Foes: about %d %s %s%s"):format(enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural,
+					elites > 0 and (", |cffff9933%d elite|r"):format(math.min(elites, enemies)) or ""),
 			("Danger: %s    Flight: %d %s%s"):format(DANGER_NAMES[threat.danger], days, days == 1 and "day" or "days", threat.boss and "" or "    " .. threat.gold .. " gold"),
 			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)) or "He waits for you. Win here to win the campaign.",
 			threat.boss and "" or #lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here",

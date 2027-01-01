@@ -14,6 +14,7 @@ end
 local function settle()
 	for _ = 1, 400 do
 		MOCK.tick(ZC, 0.5)
+		if Game:Deploying() then Game:Begin() end
 		if Game.battle.over and not Game:Busy() and Game.settled or Game:PlayersTurn() then return end
 	end
 	error("playback never settled")

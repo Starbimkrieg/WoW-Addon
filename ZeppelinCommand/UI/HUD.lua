@@ -219,7 +219,8 @@ function HUD:UpdateActions(battle, unit, ability, busy)
 			b.cooldown:SetText((unit.cooldowns[id] or 99) <= 30 and unit.cooldowns[id] or "")
 		end
 	end
-	self.endTurn:SetEnabled(not busy)
+	self.endTurn:SetText(battle.deploying and "Begin" or "End Turn")
+	self.endTurn:SetEnabled(not busy or self.game:Deploying())
 end
 
 ---------------------------------------------------------------- target panel
@@ -340,8 +341,8 @@ end
 
 function HUD:ClearLog() for _, line in ipairs(self.log) do line:SetText("") end end
 
-function HUD:SetTurn(side, round)
-	self.turn:SetText(side == "player" and "Your turn  -  Round " .. round or "Enemy activity")
+function HUD:SetTurn(side, round, deploying)
+	self.turn:SetText(deploying and "Place your squad" or side == "player" and "Your turn  -  Round " .. round or "Enemy activity")
 	self.turn:SetTextColor(unpack(side == "player" and GOLD or { 1, 0.3, 0.25 }))
 end
 

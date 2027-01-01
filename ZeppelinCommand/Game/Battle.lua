@@ -15,8 +15,9 @@ local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, ma
 --   squad: list of fighters { class = key, name, hp, maxHp, aim, display, id, isPlayer }, up to five
 --   foes, tribe: key into Data.foes, and the name in front of each enemy's title
 --   support: { totem, blessing, water, haste } from the guild hall
---   enemies, level: how many enemies, and how seasoned (1 is normal)
+--   enemies, level: how many enemies, and how seasoned (1 is normal). elites: how many have a trait from Data.elites
 --   mission: key into Data.missions. captive: who to rescue, like a squad member. boss: key into Data.bosses
+--   deploy: wait for the squad to be placed first
 --   random: function like math.random. plain: no clutter changes.
 function Battle.New(options)
 	options = options or {}
@@ -66,12 +67,16 @@ function Battle.New(options)
 		count = count - later
 		self.waves = { { round = 3, count = floor(later / 2) + 1 }, { round = 5, count = ceil(later / 2) + 1 } }
 	end
+	local group = {}
 	for i = 1, count do
 		local pod = (i - 1) % 2 + 1
 		local slot = source.pods[pod][floor((i + 1) / 2)] or source.pods[pod][1]
 		local x, y = self:FreeSpot(slot[1], slot[2])
-		self:AddFoe(self:Order(i), x, y).pod = pod
+		group[i] = self:AddFoe(self:Order(i), x, y)
+		group[i].pod = pod
 	end
+	self.elites = options.elites or 0
+	self:Promote(group, self.waves and ceil(self.elites / 2) or self.elites)
 	if self.mission == "rescue" then
 		local x, y = self:FreeSpot(source.pods[2][3][1], source.pods[2][3][2])
 		local who = options.captive
@@ -91,6 +96,7 @@ function Battle.New(options)
 	local support = options.support or {}
 	self.totem, self.blessing, self.water = support.totem, support.blessing, support.water
 	if support.haste then for _, unit in ipairs(self:Living("player")) do unit.ap = 3 end end
+	self.deploying = options.deploy or nil
 	self:UpdateSight()
 	return self
 end
@@ -99,7 +105,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -127,7 +133,7 @@ end
 function Battle.Restore(saved, random)
 	local self = setmetatable({}, Battle)
 	for key, value in pairs(saved) do self[key] = value end
-	self.uses = self.uses or 0
+	self.uses, self.elites = self.uses or 0, self.elites or 0
 	self.tiles = nil
 	self.random, self.events = random or math.random, {}
 	self.source = Data.maps[self.mapKey]
@@ -243,6 +249,61 @@ function Battle:AddFoe(id, x, y)
 	return unit
 end
 
+-- Makes elites of some of a group, each with a trait of its own.
+function Battle:Promote(group, count)
+	group = { unpack(group) }
+	local traits = {}
+	for _ = 1, min(count, #group) do
+		local unit = table.remove(group, self.random(#group))
+		if #traits == 0 then traits = { unpack(Data.elites) } end -- no trait twice until all are used
+		local trait = table.remove(traits, self.random(#traits))
+		if trait.armor and unit.armor > 1 then trait = Data.Elite.frenzied end
+		unit.elite, unit.perks = trait.id, {}
+		for key, value in pairs(trait.perks or {}) do unit.perks[key] = value end
+		for _, key in ipairs({ "armor", "move", "dodge", "absorb" }) do unit[key] = unit[key] + (trait[key] or 0) end
+		unit.maxHp = unit.maxHp + 2 + floor(self.level / 2)
+		unit.hp, unit.aim = unit.maxHp, unit.aim + 5
+		unit.name = trait.name .. " " .. unit.name
+	end
+end
+
+-- Where a wave comes in: walkable tiles at the edge of the map, well away from the squad, from each other,
+-- and from wherever the last wave came from.
+function Battle:Entrances(count)
+	local first, edges, found = self:Living("player")[1], {}, {}
+	local nodes = Rules.Flood(self.map, first.x, first.y, 99, function() return "pass" end)
+	for _, node in pairs(nodes) do
+		local tile = Rules.Tile(self.map, node.x, node.y)
+		if (node.x <= 2 or node.y <= 2 or node.x >= self.map.width - 1 or node.y >= self.map.height - 1)
+			and not tile.object and not tile.fire and tile.ground ~= "lava" and not self:UnitAt(node.x, node.y) then
+			local near = 99
+			for _, unit in ipairs(self:Living("player")) do near = min(near, Rules.Distance(node.x, node.y, unit.x, unit.y)) end
+			edges[#edges + 1] = { node.x, node.y, near = near, key = Rules.Key(node.x, node.y) }
+		end
+	end
+	table.sort(edges, function(a, b) return a.key < b.key end)
+	local taken = {}
+	for _, spot in ipairs(self.entered or {}) do taken[#taken + 1] = spot end
+	for _ = 1, count do
+		-- Settle for less distance only when nothing better is left.
+		for room = 7, 0, -1 do
+			local list = {}
+			for _, edge in ipairs(edges) do
+				local clear = edge.near >= room
+				for _, spot in ipairs(taken) do clear = clear and Rules.Distance(edge[1], edge[2], spot[1], spot[2]) >= min(room, 5) end
+				if clear then list[#list + 1] = edge end
+			end
+			if #list > 0 then
+				local spot = list[self.random(#list)]
+				found[#found + 1], taken[#taken + 1] = { spot[1], spot[2] }, spot
+				break
+			end
+		end
+	end
+	self.entered = found
+	return found
+end
+
 -- The walkable, empty tile closest to this one, or itself.
 function Battle:FreeSpot(x, y)
 	local best
@@ -254,14 +315,56 @@ function Battle:FreeSpot(x, y)
 	return best and best.x or x, best and best.y or y
 end
 
--- Newcomers, already on the hunt. They act from the next turn on.
+-- Newcomers, already on the hunt. They act from the next turn on. Returns them.
 function Battle:Reinforce(ids, spot)
-	for _, id in ipairs(ids) do
+	local group = {}
+	for i, id in ipairs(ids) do
 		local x, y = self:FreeSpot(spot[1], spot[2])
 		local unit = self:AddFoe(id, x, y)
-		unit.awake, unit.ap, unit.acted = true, 0, true
+		unit.awake, unit.ap, unit.acted, group[i] = true, 0, true, unit
 		self:Emit({ type = "summon", unit = unit, x = x, y = y })
 	end
+	self:UpdateSight()
+	return group
+end
+
+---------------------------------------------------------------- placing the squad
+-- With options.deploy the squad may first be spread over the ground around its landing place. Nobody sees anybody until Begin.
+-- The tiles to choose from, by key: near the landing place, and not too close to any enemy.
+function Battle:Zone()
+	local start, zone = self.source.squad[1], {}
+	local foes = self:Living("enemy")
+	for key, node in pairs(Rules.Flood(self.map, start[1], start[2], 6, function() return "pass" end)) do
+		local tile = Rules.Tile(self.map, node.x, node.y)
+		local safe = not tile.fire and tile.ground ~= "lava"
+		for _, foe in ipairs(foes) do safe = safe and Rules.Distance(node.x, node.y, foe.x, foe.y) >= 4.5 end
+		local captive = self:Captive()
+		if captive and Rules.Distance(node.x, node.y, captive.x, captive.y) < 5 then safe = false end
+		if safe then zone[key] = node end
+	end
+	for _, unit in ipairs(self:Living("player")) do
+		if not unit.status.bound then zone[Rules.Key(unit.x, unit.y)] = { x = unit.x, y = unit.y } end
+	end
+	return zone
+end
+
+-- Puts a fighter on a tile of the zone; whoever stands there trades places.
+function Battle:Place(unit, x, y)
+	if not self.deploying or unit.side ~= "player" or unit.status.bound or not self:Zone()[Rules.Key(x, y)] then return false end
+	local other = self:UnitAt(x, y)
+	if other == unit then return false end
+	if other then
+		other.x, other.y = unit.x, unit.y
+		self:Emit({ type = "place", unit = other, x = other.x, y = other.y })
+	end
+	unit.x, unit.y = x, y
+	self:Emit({ type = "place", unit = unit, x = x, y = y })
+	return true
+end
+
+function Battle:Begin()
+	if not self.deploying then return end
+	self.deploying = nil
 	self:UpdateSight()
 end
 
@@ -296,10 +399,17 @@ function Battle:Events()
 	local wave = self.waves and self.waves[1]
 	if wave and (self.round >= wave.round or #self:Living("enemy") == 0) then
 		table.remove(self.waves, 1)
-		local ids = {}
-		for i = 1, wave.count do ids[i] = self:Order(#self.units + i) end
-		self:Log("Another wave arrives!", "warn")
-		self:Reinforce(ids, self.source.pods[2][1])
+		local gates, parts = self:Entrances(wave.count > 2 and 2 or 1), {}
+		for i = 1, wave.count do
+			local part = (i - 1) % #gates + 1
+			parts[part] = parts[part] or {}
+			table.insert(parts[part], self:Order(#self.units + i))
+		end
+		self:Log(#gates > 1 and "Another wave arrives, from two sides!" or "Another wave arrives!", "warn")
+		for i, ids in ipairs(parts) do
+			self:Emit({ type = "wave", x = gates[i][1], y = gates[i][2] })
+			self:Promote(self:Reinforce(ids, gates[i]), ceil(floor(self.elites / 2) / #parts / 2))
+		end
 	end
 	local boss = self.boss and self:Boss()
 	if boss then ZC.Bosses[self.boss].Enemy(self, boss) end
@@ -361,7 +471,7 @@ end
 
 function Battle:Usable(unit, id)
 	local ability = self:Ability(unit, id)
-	if unit.dead or self.over or unit.side ~= self.side then return false, "Not your turn" end
+	if unit.dead or self.over or self.deploying or unit.side ~= self.side then return false, "Not your turn" end
 	if unit.ap < math.max(1, ability.cost) then
 		return false, ability.cost == 2 and unit.ap == 1 and "Needs both actions" or "No actions left"
 	end
@@ -485,6 +595,7 @@ end
 
 ---------------------------------------------------------------- sight and pods
 function Battle:UpdateSight()
+	if self.deploying then return end
 	local squad = {}
 	for _, unit in ipairs(self:Living("player")) do
 		if unit.status.bound then
@@ -697,6 +808,8 @@ function Battle:Resolve(attacker, target, ability, reaction)
 			attacker.name, verb, target.name, crit and " critically" or "", odds.chance))
 		local before = target.hp
 		self:Hurt(target, amount, { crit = crit, pure = ability.sure })
+		local drain = attacker.side == "enemy" and attacker.perks and attacker.perks.leech
+		if drain and not attacker.dead and before > target.hp then self:Mend(attacker, ceil((before - target.hp) * drain)) end
 		if ability.leech and not attacker.dead then self:Mend(attacker, max(1, floor((before - target.hp) * ability.leech + 0.5))) end
 		if ability.rush and target.dead then
 			attacker.ap = 1
@@ -1131,7 +1244,7 @@ function Battle:Separate(unit)
 end
 
 function Battle:Move(unit, x, y)
-	if self.over or unit.dead or unit.side ~= self.side or unit.ap <= 0 then return false end
+	if self.over or self.deploying or unit.dead or unit.side ~= self.side or unit.ap <= 0 then return false end
 	local nodes = self:Reach(unit)
 	local node = nodes[Rules.Key(x, y)]
 	if not node or not node.stop or not node.from then return false end
@@ -1257,7 +1370,7 @@ function Battle:BeginSide(side)
 end
 
 function Battle:EndSide()
-	if self.over then return end
+	if self.over or self.deploying then return end
 	for _, unit in ipairs(self:Living(self.side)) do
 		unit.ap = 0
 		for _, name in ipairs({ "chill", "daze", "root", "storm", "mortal", "stealth" }) do

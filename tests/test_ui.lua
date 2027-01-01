@@ -24,9 +24,38 @@ local function key(k) ZC.Game.window.scripts.OnKeyDown(ZC.Game.window, k) end
 local function settle()
 	for _ = 1, 400 do
 		MOCK.tick(ZC, 0.5)
+		if Game:Deploying() then Game:Begin() end
 		if Game.battle.over and not Game:Busy() or Game:PlayersTurn() then return end
 	end
 	error("playback never settled")
+end
+
+-- placing the squad comes first: only green tiles, and no one acts yet
+do
+	MOCK.tick(ZC, 1)
+	local b = Game.battle
+	assert(b.deploying and Game:Deploying() and not Game:PlayersTurn() and ZC.HUD.endTurn.label.text == "Begin")
+	local one, two = b.units[1], b.units[2]
+	click() -- nothing under the mouse
+	point(two.x, two.y) click() assert(Game.selected == two)
+	point(one.x, one.y) click() assert(Game.selected == one)
+	local free, count = nil, 0
+	for _, tile in pairs(b:Zone()) do
+		count = count + 1
+		if not b:UnitAt(tile.x, tile.y) and Board:Pick(Board.Point(tile.x, tile.y, b.map.tiles[tile.x][tile.y].height)[1], Board.Point(tile.x, tile.y, b.map.tiles[tile.x][tile.y].height)[2]) == tile.x then free = tile end
+	end
+	assert(count >= 12, "room to choose: " .. count)
+	point(free.x, free.y) click()
+	assert(one.x == free.x and one.y == free.y)
+	MOCK.tick(ZC, 1)
+	assert(Units.views[one.id].x == free.x and Units.views[one.id].y == free.y)
+	local foe = b:Living("enemy")[1]
+	assert(not b:Place(one, foe.x, foe.y) and not b:Move(one, free.x + 1, free.y) and not b:Usable(one, one.basic))
+	for _, e in ipairs(b:Living("enemy")) do assert(not e.visible and not e.awake) end
+	key("TAB") assert(Game.selected ~= one)
+	MOCK.dump()
+	key("SPACE")
+	assert(not b.deploying and ZC.HUD.turn.text:find("Round 1"))
 end
 settle()
 

@@ -98,6 +98,60 @@ for _ = 1, 3 do
 end
 eq(met, 7, "two more than usual")
 
+-- waves come over the edge, away from the squad and never twice from the same place
+for seed = 1, 60 do
+	math.randomseed(seed)
+	b = Battle.New({ enemies = 7, mission = "hold", elites = 4, level = 4, map = ({ "ruins", "hollow", "graves", "canyon", "outpost" })[seed % 5 + 1] })
+	local last, elites = nil, 0
+	-- the squad camps where the enemy began
+	for i = 1, 4 do local u = b.units[i] u.x, u.y = 0, 0 u.x, u.y = b:FreeSpot(b.source.pods[2][1][1], b.source.pods[2][1][2]) end
+	for wave = 1, 2 do
+		for _, e in ipairs(b:Living("enemy")) do e.dead = true end
+		b.side = "player" b:EndSide()
+		local near = 99
+		for _, e in ipairs(b:Living("enemy")) do
+			if e.elite then elites = elites + 1 assert(Data.Elite[e.elite]) end
+			for _, u in ipairs(b:Living("player")) do near = math.min(near, Rules.Distance(e.x, e.y, u.x, u.y)) end
+		end
+		assert(near >= 4, ("seed %d, wave %d lands %.1f tiles away"):format(seed, wave, near))
+		for _, gate in ipairs(b.entered) do if last then for _, was in ipairs(last) do assert(Rules.Distance(gate[1], gate[2], was[1], was[2]) >= 3) end end end
+		last = b.entered
+		b = Battle.Restore(disk(b:Save()))
+	end
+	assert(elites >= 1)
+end
+
+-- placing the squad: the zone is roomy and clear of enemies, fighters trade places, and it survives a save
+for seed = 1, 40 do
+	math.randomseed(seed)
+	b = Battle.New({ deploy = true, enemies = 6, map = ({ "ruins", "hollow", "graves", "canyon", "outpost", "temple" })[seed % 6 + 1], mission = seed % 2 == 0 and "rescue" or nil, captive = { class = "rogue", name = "Ann", level = 2 } })
+	b = Battle.Restore(disk(b:Save())) assert(b.deploying)
+	local size = 0
+	local one, two = b.units[1], b.units[2]
+	for _, tile in pairs(b:Zone()) do
+		size = size + 1
+		for _, e in ipairs(b:Living("enemy")) do assert(not e.awake and Rules.Distance(tile.x, tile.y, e.x, e.y) >= 4) end
+		assert(one.x == tile.x and one.y == tile.y or b:Place(one, tile.x, tile.y))
+	end
+	assert(size >= 12, "room to choose: " .. size)
+	local x, y = two.x, two.y
+	b:Place(two, one.x, one.y) b:Place(one, x, y) assert(one.x ~= two.x or one.y ~= two.y)
+	local used = {} for _, u in ipairs(b.units) do local k = Rules.Key(u.x, u.y) assert(not used[k]) used[k] = true end
+	b:Begin() assert(not b.deploying and not b:Place(one, two.x, two.y))
+end
+
+-- a stronger guild meets more, tougher and elite enemies; a new one is left as it was
+do
+	local weak, strong = squad(1, 0, 4), squad(1, 80, 5)
+	weak.data.hall = {} for _, f in ipairs(weak.data.roster) do f.gear = {} end
+	eq(weak:Might(), 0) assert(strong:Might() > 11)
+	local n, l, e = Campaign.Force(1, "trolls", weak:Might()) eq(n, 4) eq(l, 1) eq(e, 0)
+	n, l, e = Campaign.Force(5, "trolls", strong:Might()) assert(n >= 8 and l >= 8 and e >= 3)
+	math.randomseed(1)
+	b = Battle.New({ enemies = 6, elites = 6, level = 6 })
+	for _, foe in ipairs(b:Living("enemy")) do assert(foe.elite and foe.name:find(Data.Elite[foe.elite].name)) end
+end
+
 -- ritual: the stone calls for help until it is gone
 b = Battle.New({ plain = true, enemies = 3, mission = "ritual" })
 local stone = b:Find(function(u) return u.type == "ritual_stone" end)

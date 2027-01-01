@@ -15,6 +15,7 @@ Campaign.ROSTER_MAX = 12
 Campaign.SQUAD_MAX = 4
 Campaign.DREAD_MAX = 100
 Campaign.THREATS_MAX = 4
+Campaign.TUNE = { count = 5.5, level = 0.52, late = 0.55, from = 4, elite = 3, boss = 1.2 }
 Campaign.LEVELS = { 0, 5, 12, 21, 32, 46, 62, 80 } -- experience needed for levels 1 to 8
 
 -- player: { name, class, race, sex }, your own character, who joins for free.
@@ -333,7 +334,8 @@ function Campaign:SpawnThreat()
 	if #open == 0 then return end
 	local index = open[self.random(#open)]
 	local zone = Data.zones[index]
-	local danger = max(1, min(5, 1 + floor((data.day - 1) / 12) + self.random(0, 1) - (data.day <= 4 and 1 or 0)))
+	local rank = max((data.day - 1) / 12, self:Might() / 2.8) -- time passes, and a stronger guild draws stronger foes
+	local danger = max(1, min(5, 1 + floor(rank) + self.random(0, 1) - (data.day <= 4 and 1 or 0)))
 	local home = Data.home[data.faction]
 	local distance = ((zone.x - home.x) ^ 2 + (zone.y - home.y) ^ 2) ^ 0.5
 	local maps = { "ruins", "hollow", "graves", "canyon", "outpost" }
@@ -358,9 +360,35 @@ function Campaign:SpawnThreat()
 	return threat
 end
 
--- danger 1..5 to enemy count and level.
-function Campaign.Force(danger, foes)
-	return ({ 4, 5, 5, 6, 6 })[danger] + (foes and Data.foes[foes].more or 0), ({ 1, 2, 3, 5, 6 })[danger]
+-- How strong the guild is: the best squad it could send, and what the hall gives them. 0 on the first day, about 15 at the end.
+function Campaign:Might()
+	local powers = {}
+	for i, fighter in ipairs(self.data.roster) do
+		local power = Campaign.LevelFor(fighter.xp) - 1
+		for _, item in pairs(fighter.gear) do power = power + Data.items[item.key].tier * 0.4 + (item.upgrade and 0.5 or 0) end
+		powers[i] = power
+	end
+	table.sort(powers, function(a, b) return a > b end)
+	local total, seats = 0, self:Seats()
+	for i = 1, seats do total = total + (powers[i] or 0) end
+	return total / seats + self:Level("totems") * 0.6 + self:Level("blessings") * 0.7 + self:Level("warroom") * 1.5
+end
+
+-- What waits at a threat: enemy count, level, and how many are elites.
+-- Danger (1 to 5) sets the least of it, and the enemy rallies against a guild that has grown strong.
+function Campaign.Force(danger, foes, might)
+	might = might or 0
+	local T = Campaign.TUNE
+	local count = ({ 4, 5, 5, 6, 6 })[danger] + (foes and Data.foes[foes].more or 0) + floor(might / T.count)
+	local level = max(({ 1, 2, 3, 5, 6 })[danger], 1 + floor(might * T.level + max(0, might - 11) * T.late + (danger - 3) * 0.5))
+	return count, level, max(0, floor((might + danger - T.from) / T.elite))
+end
+
+-- The same for the final boss: his guards, his level, and the elites among them.
+function Campaign.BossForce(key, might)
+	local boss = Data.bosses[key]
+	local extra = max(0, might - 9)
+	return boss.guards, boss.level + floor(extra * Campaign.TUNE.boss), min(boss.guards, floor(extra / 2))
 end
 
 function Campaign.DreadFor(danger) return 8 + danger * 3 end
@@ -429,8 +457,8 @@ function Campaign:CanLaunch(threatId, squad)
 	return true
 end
 
--- Flies out and returns the battle. look(fighter) gives the display ID for a fighter.
-function Campaign:Launch(threatId, squad, look)
+-- Flies out and returns the battle. look(fighter) gives the display ID for a fighter. deploy: the squad is placed first.
+function Campaign:Launch(threatId, squad, look, deploy)
 	if not self:CanLaunch(threatId, squad) then return nil end
 	local data = self.data
 	local threat = self:Threat(threatId)
@@ -451,17 +479,17 @@ function Campaign:Launch(threatId, squad, look)
 		end
 	end
 	local zone = Data.zones[threat.zone]
-	local enemies, level = Campaign.Force(threat.danger, zone.foes)
-	if threat.boss then enemies, level = Data.bosses[threat.boss].guards, Data.bosses[threat.boss].level end
+	local enemies, level, elites = Campaign.Force(threat.danger, zone.foes, self:Might())
+	if threat.boss then enemies, level, elites = Campaign.BossForce(threat.boss, self:Might()) end
 	local captive
 	if threat.captive then
 		local hp, aim, rank = Campaign.Strength({ class = threat.captive.class, xp = threat.captive.xp })
 		captive = { name = threat.captive.name, class = threat.captive.class, maxHp = hp, aim = aim, level = rank, display = look and look(threat.captive) or 0 }
 	end
 	return Battle.New({
-		mission = threat.kind, captive = captive, boss = threat.boss,
+		deploy = deploy, mission = threat.kind, captive = captive, boss = threat.boss,
 		squad = fighters, support = support, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
-		enemies = enemies, level = level, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
+		enemies = enemies, level = level, elites = elites, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
 	})
 end
 
