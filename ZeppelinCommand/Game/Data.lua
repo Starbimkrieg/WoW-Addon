@@ -42,9 +42,9 @@ Data.abilities = {
 		text = "Needs both actions. Excellent at long range, poor up close.",
 	},
 	trap = {
-		name = "Explosive Trap", icon = "Spell_Fire_SelfDestruct", kind = "trap", range = 5, radius = 1,
+		name = "Explosive Trap", icon = "Spell_Fire_SelfDestruct", kind = "trap", range = 2, radius = 1,
 		damage = { 3, 4 }, objectDamage = 6, cost = 1, cooldown = 4, anim = "cast", ignite = 2,
-		text = "Hide a trap on an empty tile. It bursts when an enemy steps on it. Does not end your turn.",
+		text = "Hide a trap on an empty tile up to 2 tiles away. It bursts when an enemy steps on it. Does not end your turn.",
 	},
 	frostbolt = {
 		name = "Frostbolt", icon = "Spell_Frost_FrostBolt02", kind = "attack", range = 10, curve = BOLT,
@@ -201,7 +201,7 @@ Data.maps = {
 		},
 		squad = { { 2, 2 }, { 2, 1 }, { 1, 1 }, { 1, 2 } },
 		enemies = {
-			{ "axe_thrower", 8, 9, pod = 1 }, { "berserker", 7, 10, pod = 1 }, { "axe_thrower", 10, 7, pod = 1 },
+			{ "axe_thrower", 8, 9, pod = 1 }, { "berserker", 7, 10, pod = 1 },
 			{ "witch_doctor", 12, 11, pod = 2 }, { "headhunter", 11, 10, pod = 2 }, { "berserker", 12, 9, pod = 2 },
 		},
 	},

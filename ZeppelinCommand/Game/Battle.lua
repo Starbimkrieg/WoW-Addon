@@ -371,6 +371,7 @@ end
 ---------------------------------------------------------------- attacks
 function Battle:Resolve(attacker, target, ability, reaction)
 	local odds = Rules.HitChance(self.map, attacker, target, ability, nil, nil, reaction)
+	if not reaction then target.assailed = (target.assailed or 0) + 1 end
 	local hit = self.random(100) <= odds.chance
 	local crit = hit and self.random(100) <= odds.crit
 	if attacker.side == "player" then
@@ -640,6 +641,7 @@ function Battle:BeginSide(side)
 		self:BurnDown()
 	end
 	self:Emit({ type = "turn", side = side, round = self.round })
+	for _, unit in ipairs(self.units) do unit.assailed = nil end
 	for _, unit in ipairs(self:Living(side)) do
 		unit.ap = 2
 		unit.acted = nil

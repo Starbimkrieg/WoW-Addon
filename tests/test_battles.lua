@@ -62,7 +62,7 @@ local function play(u, b)
 	end
 end
 
-local wins, rounds, lost, games = 0, 0, 0, 120
+local wins, rounds, lost, games = 0, 0, 0, 200
 for seed = 1, games do
 	math.randomseed(seed)
 	local b = Battle.New({ faction = seed % 2 == 0 and "Horde" or "Alliance" })

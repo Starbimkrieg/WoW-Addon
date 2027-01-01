@@ -3,6 +3,7 @@ local _, ZC = ...
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
 local AI = {}
 ZC.AI = AI
+AI.SPREAD = 0.5
 
 local max, min = math.max, math.min
 
@@ -50,6 +51,8 @@ local function bestShot(battle, unit, ability, x, y, targets)
 			local average = (ability.damage[1] + ability.damage[2]) / 2
 			local score = odds.chance / 100 * average * (1 + odds.crit / 200)
 			if foe.hp + foe.absorb <= average then score = score + 2 * odds.chance / 100 end
+			-- Trolls spread out: each attack a fighter has already taken this turn makes them less tempting.
+			score = score * AI.SPREAD ^ (foe.assailed or 0)
 			if not bestScore or score > bestScore then best, bestScore = foe, score end
 		end
 	end
@@ -101,12 +104,16 @@ function AI.Act(battle, unit)
 		if patient then battle:Use(unit, "mend", patient) return end
 	end
 
+	-- Trolls that have gone a while without an attack stop hiding and come looking.
+	local caution = 1 / (1 + (unit.idle or 0))
+	unit.idle = (unit.idle or 0) + 1
+
 	local nodes = battle:Reach(unit, 1)
 	local field = approach(battle, unit, targets)
 	local best, bestScore, bestFoe
 	for _, node in ipairs(sortedNodes(nodes)) do
 		local foe, shot = bestShot(battle, unit, ability, node.x, node.y, targets)
-		local score = shot * (melee and 3 or 2) - danger(battle, unit, node.x, node.y, foes) * (melee and 0.3 or 1)
+		local score = shot * (melee and 3 or 2) - danger(battle, unit, node.x, node.y, foes) * (melee and 0.3 or 1) * caution
 		score = score - (field[node.key] or 50) * (foe and 0.02 or 0.45) - node.cost * 0.03
 		if not bestScore or score > bestScore then best, bestScore, bestFoe = node, score, foe end
 	end
@@ -114,14 +121,18 @@ function AI.Act(battle, unit)
 	if unit.dead or battle.over then return end
 
 	local foe = bestShot(battle, unit, ability, unit.x, unit.y, targets)
-	if foe then battle:Use(unit, unit.basic, foe) return end
+	if foe then
+		unit.idle = 0
+		battle:Use(unit, unit.basic, foe)
+		return
+	end
 
 	-- Nothing to hit. Close in if melee or far away, otherwise wait on overwatch.
 	if unit.ap > 0 then
-		if melee or nearest(targets, unit.x, unit.y) > ability.range or battle.random(100) <= 50 then
+		if melee or nearest(targets, unit.x, unit.y) > ability.range or unit.idle > 2 or battle.random(100) <= 50 then
 			local again, goal, goalScore = battle:Reach(unit, 1), nil, nil
 			for _, node in ipairs(sortedNodes(again)) do
-				local score = -(field[node.key] or 50) - danger(battle, unit, node.x, node.y, foes) * 0.5
+				local score = -(field[node.key] or 50) - danger(battle, unit, node.x, node.y, foes) * 0.5 * caution
 				if not goalScore or score > goalScore then goal, goalScore = node, score end
 			end
 			if goal and goal.from then battle:Move(unit, goal.x, goal.y) return end

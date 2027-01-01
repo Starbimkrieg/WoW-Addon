@@ -100,9 +100,32 @@ b:Walk(troll, { { x = 6, y = 1 }, { x = 5, y = 1 } })
 local reactions = 0
 for _, e in ipairs(b.events) do if e.type == "attack" and e.reaction then reactions = reactions + 1 end end
 eq(reactions, 1, "one reaction shot")
-hunter.ap, hunter.hp = 2, 9
+hunter.ap, hunter.hp, hunter.x = 2, 9, 2
 assert(b:Use(hunter, "trap", nil, 4, 1))
-b:Walk(hunter, { { x = 2, y = 1 }, { x = 3, y = 1 } })
+b:Walk(hunter, { { x = 3, y = 1 } })
 local hp = troll.hp
 b:Walk(troll, { { x = 4, y = 1 } })
 assert(troll.hp < hp, "trap hurt the troll"); eq(hunter.hp, 9, "trap spared its side")
+
+-- the trap reaches two tiles and no further
+b = Battle.New({ plain = true })
+hunter = b.units[2]
+hunter.x, hunter.y = 3, 3
+for x = 1, 14 do for y = 1, 12 do b.map.tiles[x][y] = { height = 0, ground = "grass" } end end
+assert(b:CanTargetTile(hunter, Data.abilities.trap, 5, 3) and not b:CanTargetTile(hunter, Data.abilities.trap, 6, 3))
+
+-- two equal trolls facing two equal fighters pick different targets
+b = Battle.New({ plain = true })
+for x = 1, 14 do for y = 1, 12 do b.map.tiles[x][y] = { height = 0, ground = "grass" } end end
+local first, second, axe, bow = b.units[3], b.units[4], b.units[5], b.units[8]
+eq(axe.type, "axe_thrower") eq(bow.type, "headhunter")
+for _, u in ipairs(b.units) do u.dead = not (u == first or u == second or u == axe or u == bow) or nil end
+for _, u in ipairs({ first, second }) do u.hp, u.maxHp, u.armor = 30, 30, 0 end
+first.x, first.y, second.x, second.y = 3, 5, 3, 7
+axe.x, axe.y, bow.x, bow.y = 9, 6, 10, 6
+axe.awake, bow.awake, b.side = true, true, "enemy"
+b.events = {}
+ZC.AI.Act(b, axe) ZC.AI.Act(b, bow)
+local struck = {}
+for _, e in ipairs(b.events) do if e.type == "attack" then struck[#struck + 1] = e.target end end
+assert(#struck == 2 and struck[1] ~= struck[2], "trolls spread their attacks")
