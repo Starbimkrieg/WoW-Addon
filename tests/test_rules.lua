@@ -1,0 +1,108 @@
+local ZC = {}
+for _, file in ipairs({ "Rules", "Data", "Battle", "AI" }) do
+	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
+end
+local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
+local function eq(a, b, what) assert(a == b, (what or "") .. ": expected " .. tostring(b) .. ", got " .. tostring(a)) end
+
+local function grid(w, h)
+	local map = { width = w, height = h, tiles = {} }
+	for x = 1, w do map.tiles[x] = {} for y = 1, h do map.tiles[x][y] = { height = 0, ground = "grass" } end end
+	return map
+end
+local function prop(map, x, y, kind) map.tiles[x][y].object = Battle.MakeObject(nil, kind) end
+
+-- sightlines
+local m = grid(9, 9)
+assert(Rules.HasLine(m, 1, 5, 9, 5), "open ground")
+prop(m, 5, 5, "crate")
+assert(Rules.HasLine(m, 1, 5, 9, 5), "half cover does not block sight")
+prop(m, 5, 5, "ruin")
+assert(not Rules.HasLine(m, 1, 5, 9, 5), "full cover blocks sight")
+assert(Rules.HasLine(m, 4, 5, 9, 5), "leaning out of full cover")
+m = grid(9, 9)
+for y = 1, 9 do m.tiles[5][y].height = 2 end
+assert(not Rules.HasLine(m, 1, 5, 9, 5), "a ridge blocks sight")
+m.tiles[1][5].height = 2
+assert(Rules.HasLine(m, 1, 5, 5, 5), "level with the ridge top")
+
+-- cover and flanking
+m = grid(9, 9)
+prop(m, 5, 5, "crate")
+eq(Rules.CoverAgainst(m, 6, 5, 1, 5), 1, "cover toward shooter")
+eq(Rules.CoverAgainst(m, 6, 5, 6, 1), 0, "flanked from the side")
+eq(Rules.CoverAgainst(m, 6, 5, 9, 5), 0, "shot from behind")
+local shooter = { x = 1, y = 5, aim = 70, status = {} }
+local target = { x = 6, y = 5, status = {} }
+local ab = { range = 12 }
+local odds = Rules.HitChance(m, shooter, target, ab)
+eq(odds.chance, 50, "half cover"); eq(odds.state, "cover"); eq(odds.crit, 5)
+shooter.x, shooter.y = 6, 1
+odds = Rules.HitChance(m, shooter, target, ab)
+eq(odds.chance, 70); eq(odds.state, "flanked"); eq(odds.crit, 40)
+m.tiles[6][1].height = 2
+eq(Rules.HitChance(m, shooter, target, ab).chance, 90, "high ground")
+
+-- aim curves: fire blast beats steady shot up close and loses far away
+local blast, shot = Data.abilities.fire_blast.curve, Data.abilities.shoot.curve
+assert(Rules.CurveAt(blast, 1) > Rules.CurveAt(shot, 1) + 50)
+assert(Rules.CurveAt(blast, 6) < Rules.CurveAt(shot, 6) - 25)
+eq(Rules.CurveAt({ { 1, 0 }, { 3, 10 } }, 2), 5, "interpolation")
+for id, a in pairs(Data.abilities) do assert(a.kind ~= "attack" or a.melee or a.curve, id .. " needs a curve") end
+
+-- movement: a height-2 wall cannot be climbed, one level can
+m = grid(3, 1)
+m.tiles[2][1].height = 2
+local free = function() end
+assert(not Rules.Flood(m, 1, 1, 9, free)[Rules.Key(3, 1)])
+m.tiles[2][1].height = 1
+eq(#Rules.Path(Rules.Flood(m, 1, 1, 9, free), 3, 1), 2)
+
+-- map: start tiles are free, nobody starts in sight, everyone can walk to everyone
+for seed = 1, 60 do
+	math.randomseed(seed)
+	local b = Battle.New({})
+	local nodes = Rules.Flood(b.map, b.units[1].x, b.units[1].y, 99, free)
+	for _, u in ipairs(b.units) do
+		assert(Rules.Walkable(b.map, u.x, u.y), u.name .. " starts inside a prop")
+		assert(nodes[Rules.Key(u.x, u.y)], u.name .. " is cut off")
+		if u.side == "enemy" then assert(not u.visible and not u.awake, u.name .. " visible at start") end
+	end
+end
+-- symmetry of sight on the real map
+local b = Battle.New({ plain = true })
+for i = 1, 3000 do
+	local ax, ay, bx, by = math.random(14), math.random(12), math.random(14), math.random(12)
+	if Rules.Walkable(b.map, ax, ay) and Rules.Walkable(b.map, bx, by) then
+		eq(Rules.HasLine(b.map, ax, ay, bx, by), Rules.HasLine(b.map, bx, by, ax, ay), "sight is mutual")
+	end
+end
+
+-- kegs chain, cover is destroyed, fire burns out
+b = Battle.New({ plain = true })
+b.map.tiles[5][5].object, b.map.tiles[6][5].object = b:MakeObject("keg"), b:MakeObject("keg")
+b.map.tiles[7][5].object = b:MakeObject("crate")
+b:DamageObject(5, 5, 1)
+assert(not b.map.tiles[6][5].object and not b.map.tiles[7][5].object, "chain reaction")
+assert(b.map.tiles[5][5].fire)
+for _ = 1, 4 do b:BurnDown() end
+assert(not b.map.tiles[5][5].fire)
+
+-- overwatch fires once at a moving enemy, traps spare their owner's side
+b = Battle.New({ plain = true })
+for x = 1, 14 do for y = 1, 12 do b.map.tiles[x][y] = { height = 0, ground = "grass" } end end
+local hunter, troll = b.units[2], b.units[5]
+for i, u in ipairs(b.units) do if u ~= hunter and u ~= troll then u.x, u.y = i, 12 end end
+hunter.x, hunter.y, troll.x, troll.y, troll.visible, troll.hp = 1, 1, 7, 1, true, 50
+assert(b:Use(hunter, "overwatch"))
+b.events = {}
+b:Walk(troll, { { x = 6, y = 1 }, { x = 5, y = 1 } })
+local reactions = 0
+for _, e in ipairs(b.events) do if e.type == "attack" and e.reaction then reactions = reactions + 1 end end
+eq(reactions, 1, "one reaction shot")
+hunter.ap, hunter.hp = 2, 9
+assert(b:Use(hunter, "trap", nil, 4, 1))
+b:Walk(hunter, { { x = 2, y = 1 }, { x = 3, y = 1 } })
+local hp = troll.hp
+b:Walk(troll, { { x = 4, y = 1 } })
+assert(troll.hp < hp, "trap hurt the troll"); eq(hunter.hp, 9, "trap spared its side")

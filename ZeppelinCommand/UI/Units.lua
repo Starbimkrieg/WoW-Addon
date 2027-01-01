@@ -1,0 +1,295 @@
+-- Fighters on the board: a 3D model each, or a portrait token when models are unavailable.
+local _, ZC = ...
+local Camera, Board, Rules = ZC.Camera, ZC.Board, ZC.Rules
+local Units = {}
+ZC.Units = Units
+
+-- AnimationData IDs.
+Units.ANIM = {
+	stand = 0, death = 1, run = 5, dead = 6, wound = 9, unarmed = 16, melee = 17, bow = 46,
+	cast = 53, omni = 54, roar = 55, cheer = 68,
+}
+local ANIM = Units.ANIM
+local atan2, pi = math.atan2, math.pi
+
+local function setupScene(scene)
+	scene:SetAllPoints(Board.frame)
+	scene:EnableMouse(false)
+	local function try(method, ...) if scene[method] then pcall(scene[method], scene, ...) end end
+	try("SetLightVisible", true)
+	try("SetLightType", 1)
+	try("SetLightDirection", 0.45, 0.25, -0.85)
+	try("SetLightAmbientColor", 0.62, 0.62, 0.66)
+	try("SetLightDiffuseColor", 1, 0.95, 0.82)
+end
+
+function Units:NewScene()
+	local ok, scene = pcall(CreateFrame, "ModelScene", nil, Board.frame)
+	if ok and scene and scene.CreateActor and scene.SetCameraOrientationByAxisVectors then
+		setupScene(scene)
+		return scene
+	end
+end
+
+function Units:Init()
+	self.pool, self.views = self.pool or {}, {}
+	if self.probe == nil then self.probe = self:NewScene() or false end
+end
+
+local function makeView()
+	local view = {}
+	view.scene = Units:NewScene()
+	if view.scene then
+		local ok, actor = pcall(view.scene.CreateActor, view.scene)
+		if ok and actor then
+			view.actor = actor
+			if actor.SetUseCenterForOrigin then actor:SetUseCenterForOrigin(false, false, false) end
+		end
+	end
+	-- Portrait token, used as the fallback.
+	local token = CreateFrame("Frame", nil, Board.frame)
+	token.ring = token:CreateTexture(nil, "ARTWORK", nil, 0)
+	token.ring:SetTexture(ZC.MEDIA .. "dot")
+	token.ring:SetAllPoints()
+	token.face = token:CreateTexture(nil, "ARTWORK", nil, 1)
+	token.face:SetPoint("TOPLEFT", 4, -4)
+	token.face:SetPoint("BOTTOMRIGHT", -4, 4)
+	view.token = token
+
+	local plate = CreateFrame("Frame", nil, Board.frame)
+	plate:SetSize(48, 9)
+	plate.back = plate:CreateTexture(nil, "BACKGROUND")
+	plate.back:SetAllPoints()
+	plate.back:SetColorTexture(0, 0, 0, 0.8)
+	plate.health = plate:CreateTexture(nil, "ARTWORK")
+	plate.health:SetPoint("TOPLEFT", 1, -1)
+	plate.health:SetHeight(7)
+	plate.health:SetColorTexture(1, 1, 1)
+	plate.absorb = plate:CreateTexture(nil, "ARTWORK", nil, 1)
+	plate.absorb:SetPoint("LEFT", plate.health, "RIGHT")
+	plate.absorb:SetHeight(7)
+	plate.absorb:SetColorTexture(1, 1, 0.75, 0.9)
+	plate.ticks = {}
+	plate.value = plate:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	plate.value:SetPoint("LEFT", plate, "RIGHT", 3, 0)
+	plate.note = plate:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	plate.note:SetPoint("BOTTOM", plate, "TOP", 0, 3)
+	view.plate = plate
+	return view
+end
+
+function Units:Add(unit)
+	local view = table.remove(self.pool) or makeView()
+	self.views[unit.id] = view
+	view.unit = unit
+	view.x, view.y, view.height = unit.x, unit.y, self.map.tiles[unit.x][unit.y].height
+	view.hp, view.absorb, view.visible, view.dead = unit.hp, 0, unit.visible, false
+	view.yaw = unit.side == "player" and pi / 4 or -3 * pi / 4
+	view.alpha, view.loaded, view.age = 1, false, 0
+	view.sight = nil
+	self:LoadModel(view)
+	self:UpdatePlate(view)
+	return view
+end
+
+function Units:Load(battle)
+	self.map = battle.map
+	for _, view in pairs(self.views or {}) do
+		if view.scene then view.scene:Hide() end
+		view.token:Hide()
+		view.plate:Hide()
+		self.pool[#self.pool + 1] = view
+	end
+	self.views = {}
+	local _, class = UnitClass("player")
+	for _, unit in ipairs(battle.units) do
+		-- Your own character leads the squad when their class is in it.
+		if unit.side == "player" and unit.class == class then
+			unit.name, unit.isPlayer = UnitName("player"), true
+		end
+		self:Add(unit)
+	end
+	self:Layout()
+end
+
+function Units:LoadModel(view)
+	local unit, actor = view.unit, view.actor
+	view.token.ring:SetVertexColor(unpack(self:Color(unit)))
+	if unit.isPlayer then
+		SetPortraitTexture(view.token.face, "player")
+	elseif SetPortraitTextureFromCreatureDisplayID then
+		pcall(SetPortraitTextureFromCreatureDisplayID, view.token.face, unit.display)
+	end
+	view.accepted = nil
+	if not actor then return end
+	local ok, result
+	if unit.isPlayer and actor.SetModelByUnit then
+		ok, result = pcall(actor.SetModelByUnit, actor, "player", false, true)
+	elseif actor.SetModelByCreatureDisplayID then
+		ok, result = pcall(actor.SetModelByCreatureDisplayID, actor, unit.display)
+	end
+	view.accepted = ok and result ~= false
+	actor:SetAlpha(1)
+	self:Play(view, ANIM.stand)
+end
+
+function Units:Color(unit)
+	if unit.side == "enemy" then return { 0.82, 0.16, 0.12 } end
+	local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[unit.class]
+	if color then return { color.r, color.g, color.b } end
+	return { 0.3, 0.75, 0.3 }
+end
+
+function Units:Uses3D(view)
+	if ZC.db and ZC.db.tokens then return false end
+	if not view.actor or not view.accepted then return false end
+	return view.loaded or view.age < 4 -- give the client time to stream the model in
+end
+
+function Units:Play(view, animation)
+	view.animation = animation
+	if view.actor then pcall(view.actor.SetAnimation, view.actor, animation) end
+end
+
+function Units:PlayOnce(view, animation, seconds)
+	self:Play(view, animation)
+	view.restIn = seconds or 1
+end
+
+function Units:Face(view, x, y)
+	local dx, dy = x - view.x, y - view.y
+	if dx ~= 0 or dy ~= 0 then view.targetYaw = atan2(dy, dx) end
+end
+
+-- Screen position above the head, for plates and floating numbers.
+function Units:Head(view)
+	return Board.Point(view.x, view.y, view.height, 2.5)
+end
+
+function Units:Place(view)
+	local board = Board.frame
+	local shown = view.visible and view.alpha > 0
+	local models = self:Uses3D(view)
+	local level = Board:Level(math.floor(view.x + 0.5), math.floor(view.y + 0.5))
+	if view.nearLevel then level = math.max(level, view.nearLevel) end
+	if view.scene then
+		view.scene:SetShown(shown and models)
+		if shown and models then
+			view.scene:SetFrameLevel(level + 1)
+			Camera:Apply(view.scene)
+			view.actor:SetPosition(Camera:World(view.x, view.y, view.height))
+			view.actor:SetYaw(view.yaw)
+			view.actor:SetAlpha(view.alpha)
+		end
+	end
+	view.token:SetShown(shown and not models)
+	if shown and not models then
+		view.token:SetFrameLevel(level + 1)
+		view.token:SetAlpha(view.alpha)
+		Board:Stand(view.token, view.x, view.y, view.height, 1.35, 1.35)
+	end
+	view.plate:SetShown(shown and not view.dead)
+	if shown and not view.dead then
+		local head = self:Head(view)
+		view.plate:ClearAllPoints()
+		view.plate:SetPoint("BOTTOM", board, "BOTTOMLEFT", head[1], head[2])
+		view.plate:SetFrameLevel(Board:TopLevel() + 2)
+	end
+end
+
+function Units:Layout()
+	for _, view in pairs(self.views) do self:Place(view) end
+end
+
+local NOTES = {
+	{ "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
+	{ "taunt", "|cffff9933Taunted|r" }, { "chill", "|cff88ccffChilled|r" }, { "daze", "|cffffff66Dazed|r" },
+}
+
+function Units:UpdatePlate(view)
+	local unit, plate = view.unit, view.plate
+	local inner = 46
+	local total = math.max(unit.maxHp, view.hp + view.absorb)
+	plate.health:SetWidth(math.max(0.01, inner * view.hp / total))
+	plate.health:SetVertexColor(unpack(self:Color(unit)))
+	plate.absorb:SetWidth(math.max(0.01, inner * view.absorb / total))
+	plate.absorb:SetShown(view.absorb > 0)
+	for i = 1, math.max(#plate.ticks, total - 1) do
+		local tick = plate.ticks[i]
+		if not tick then
+			tick = plate:CreateTexture(nil, "OVERLAY")
+			tick:SetColorTexture(0, 0, 0, 0.75)
+			tick:SetSize(1, 7)
+			plate.ticks[i] = tick
+		end
+		tick:SetShown(i < total)
+		tick:SetPoint("TOPLEFT", plate, "TOPLEFT", 1 + inner * i / total, -1)
+	end
+	plate.value:SetText(view.hp)
+	local note
+	for _, entry in ipairs(NOTES) do
+		if unit.status[entry[1]] then note = (note and note .. " " or "") .. entry[2] end
+	end
+	plate.note:SetText(view.sight or note or "")
+end
+
+-- What the fighter under this tile sees, shown above enemies while planning a move.
+function Units:SetSight(view, text)
+	if view.sight ~= text then
+		view.sight = text
+		self:UpdatePlate(view)
+	end
+end
+
+-- Topmost unit whose body is under a board position.
+function Units:Pick(px, py)
+	local best, bestRank
+	for _, view in pairs(self.views) do
+		if view.visible and not view.dead then
+			local feet, head = Board.Point(view.x, view.y, view.height), self:Head(view)
+			local half = (head[2] - feet[2]) * 0.24
+			if px > feet[1] - half and px < feet[1] + half and py > feet[2] - half * 0.4 and py < head[2] then
+				local rank = Board:Rank(view.x, view.y)
+				if not bestRank or rank > bestRank then best, bestRank = view.unit, rank end
+			end
+		end
+	end
+	return best
+end
+
+function Units:Animate(elapsed)
+	for _, view in pairs(self.views) do
+		if view.visible then view.age = view.age + elapsed end -- models only load while shown
+		local dirty = false
+		if view.actor and not view.loaded and view.age < 6 and view.visible then
+			if view.actor.IsLoaded and view.actor:IsLoaded() then
+				view.loaded = true
+				self:Play(view, view.animation or ANIM.stand)
+			end
+			dirty = true
+		end
+		if view.restIn then
+			view.restIn = view.restIn - elapsed
+			if view.restIn <= 0 then
+				view.restIn = nil
+				self:Play(view, view.dead and ANIM.dead or ANIM.stand)
+			end
+		end
+		if view.targetYaw then
+			local turn = (view.targetYaw - view.yaw + pi) % (2 * pi) - pi
+			local most = elapsed * 12
+			if math.abs(turn) <= most then
+				view.yaw, view.targetYaw = view.targetYaw, nil
+			else
+				view.yaw = view.yaw + (turn > 0 and most or -most)
+			end
+			dirty = true
+		end
+		if view.dead and view.visible and not view.restIn then
+			view.alpha = math.max(0, view.alpha - elapsed * 0.6)
+			if view.alpha == 0 then view.visible = false end
+			dirty = true
+		end
+		if dirty then self:Place(view) end
+	end
+end

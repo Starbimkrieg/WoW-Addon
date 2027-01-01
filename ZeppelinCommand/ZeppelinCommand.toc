@@ -1,0 +1,18 @@
+## Interface: 16001, 16002
+## Title: Zeppelin Command
+## Notes: Turn-based squad tactics for flights and dungeon queues. Type /zc to play.
+## Author: Starbimkrieg
+## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Misc_Bomb_04
+## SavedVariables: ZeppelinCommandDB
+## AddonCompartmentFunc: ZeppelinCommand_Toggle
+
+Game\Rules.lua
+Game\Data.lua
+Game\Battle.lua
+Game\AI.lua
+UI\Camera.lua
+UI\Board.lua
+UI\Units.lua
+UI\HUD.lua
+UI\Main.lua

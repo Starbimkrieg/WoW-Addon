@@ -1,0 +1,131 @@
+-- Troll tactics: score every tile in reach by the best attack from it and how safe it is.
+local _, ZC = ...
+local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
+local AI = {}
+ZC.AI = AI
+
+local max, min = math.max, math.min
+
+local function sortedNodes(nodes)
+	local list = {}
+	for key, node in pairs(nodes) do
+		if node.stop then
+			node.key = key
+			list[#list + 1] = node
+		end
+	end
+	table.sort(list, function(a, b) return a.key < b.key end)
+	return list
+end
+
+-- How exposed a tile is: 0 is safe, higher is worse.
+local function danger(battle, unit, x, y, foes)
+	local total = 0
+	for _, foe in ipairs(foes) do
+		if Rules.HasLine(battle.map, foe.x, foe.y, x, y) then
+			local cover = Rules.CoverAgainst(battle.map, x, y, foe.x, foe.y)
+			total = total + (cover == 2 and 0.5 or cover == 1 and 1.4 or 3)
+		end
+	end
+	if Rules.Tile(battle.map, x, y).fire then total = total + 6 end
+	return total
+end
+
+local function foesOf(battle, unit)
+	local foes = battle:Living("player")
+	if unit.status.taunt then
+		for _, foe in ipairs(foes) do
+			if foe.id == unit.status.taunt then return foes, { foe } end
+		end
+	end
+	return foes, foes
+end
+
+-- Best target for the basic attack from (x, y): expected damage, with a bonus for a likely kill.
+local function bestShot(battle, unit, ability, x, y, targets)
+	local best, bestScore
+	for _, foe in ipairs(targets) do
+		if battle:CanTarget(unit, ability, foe, x, y) then
+			local odds = Rules.HitChance(battle.map, unit, foe, ability, x, y)
+			local average = (ability.damage[1] + ability.damage[2]) / 2
+			local score = odds.chance / 100 * average * (1 + odds.crit / 200)
+			if foe.hp + foe.absorb <= average then score = score + 2 * odds.chance / 100 end
+			if not bestScore or score > bestScore then best, bestScore = foe, score end
+		end
+	end
+	return best, bestScore or 0
+end
+
+local function nearest(targets, x, y)
+	local distance = 99
+	for _, foe in ipairs(targets) do distance = min(distance, Rules.Distance(x, y, foe.x, foe.y)) end
+	return distance
+end
+
+-- A woken pod member's free move: the safest close tile (melee trolls also close in).
+function AI.Scramble(battle, unit)
+	local foes = battle:Living("player")
+	local nodes = battle:Reach(unit, 1)
+	local best, bestScore
+	for _, node in ipairs(sortedNodes(nodes)) do
+		local score = -danger(battle, unit, node.x, node.y, foes) - node.cost * 0.05
+		if unit.def.style == "melee" then score = score - nearest(foes, node.x, node.y) * 0.25 end
+		if not bestScore or score > bestScore then best, bestScore = node, score end
+	end
+	if best and best.from then return { path = Rules.Path(nodes, best.x, best.y) } end
+end
+
+-- Walking distance to the nearest foe, so nobody gets stuck behind a wall.
+local function approach(battle, unit, targets)
+	local field = {}
+	for _, foe in ipairs(targets) do
+		local nodes = Rules.Flood(battle.map, foe.x, foe.y, 40, function() return nil end)
+		for key, node in pairs(nodes) do field[key] = min(field[key] or 99, node.cost) end
+	end
+	return field
+end
+
+function AI.Act(battle, unit)
+	local foes, targets = foesOf(battle, unit)
+	if #foes == 0 then return end
+	local ability = Data.abilities[unit.basic]
+	local melee = unit.def.style == "melee"
+
+	-- Healers patch up a badly hurt friend first.
+	if unit.def.healer and battle:Usable(unit, "mend") then
+		local mend, patient = Data.abilities.mend, nil
+		for _, friend in ipairs(battle:Living("enemy")) do
+			if friend.hp <= friend.maxHp - 4 and battle:CanTarget(unit, mend, friend)
+				and (not patient or friend.hp < patient.hp) then patient = friend end
+		end
+		if patient then battle:Use(unit, "mend", patient) return end
+	end
+
+	local nodes = battle:Reach(unit, 1)
+	local field = approach(battle, unit, targets)
+	local best, bestScore, bestFoe
+	for _, node in ipairs(sortedNodes(nodes)) do
+		local foe, shot = bestShot(battle, unit, ability, node.x, node.y, targets)
+		local score = shot * (melee and 3 or 2) - danger(battle, unit, node.x, node.y, foes) * (melee and 0.3 or 1)
+		score = score - (field[node.key] or 50) * (foe and 0.02 or 0.45) - node.cost * 0.03
+		if not bestScore or score > bestScore then best, bestScore, bestFoe = node, score, foe end
+	end
+	if best and best.from then battle:Move(unit, best.x, best.y) end
+	if unit.dead or battle.over then return end
+
+	local foe = bestShot(battle, unit, ability, unit.x, unit.y, targets)
+	if foe then battle:Use(unit, unit.basic, foe) return end
+
+	-- Nothing to hit. Close in if melee or far away, otherwise wait on overwatch.
+	if unit.ap > 0 then
+		if melee or nearest(targets, unit.x, unit.y) > ability.range or battle.random(100) <= 50 then
+			local again, goal, goalScore = battle:Reach(unit, 1), nil, nil
+			for _, node in ipairs(sortedNodes(again)) do
+				local score = -(field[node.key] or 50) - danger(battle, unit, node.x, node.y, foes) * 0.5
+				if not goalScore or score > goalScore then goal, goalScore = node, score end
+			end
+			if goal and goal.from then battle:Move(unit, goal.x, goal.y) return end
+		end
+		if not melee then battle:Use(unit, "overwatch") end
+	end
+end

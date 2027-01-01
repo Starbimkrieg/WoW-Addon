@@ -1,0 +1,131 @@
+-- Plays battles through the real UI code: cursor, clicks, keys and event playback.
+dofile(ROOT .. "/tests/mock_wow.lua")
+print_real = print
+print = function() end
+local ZC = MOCK.load(ROOT)
+local Game, Board, Camera, Units, Rules, Data = ZC.Game, ZC.Board, ZC.Camera, ZC.Units, ZC.Rules, ZC.Data
+math.randomseed(11)
+SlashCmdList.ZEPPELINCOMMAND("")
+assert(Camera.status == "calibrated (pixels)", Camera.status)
+
+local function point(x, y)
+	local p = Board.Point(x, y, Game.battle.map.tiles[x][y].height)
+	MOCK.mouse = { Board.frame:GetLeft() + p[1], Board.frame:GetBottom() + p[2] }
+	MOCK.focus = Board.frame
+	MOCK.tick(ZC, 0.04)
+end
+local function click(which)
+	Board.frame.scripts.OnMouseDown(Board.frame, which or "LeftButton")
+	Board.frame.scripts.OnMouseUp(Board.frame, which or "LeftButton")
+end
+local function key(k) ZC.Game.window.scripts.OnKeyDown(ZC.Game.window, k) end
+local function settle()
+	for _ = 1, 400 do
+		MOCK.tick(ZC, 0.5)
+		if Game.battle.over and not Game:Busy() or Game:PlayersTurn() then return end
+	end
+	error("playback never settled")
+end
+settle()
+
+-- Board and models agree to within a pixel, at every rotation and zoom.
+local function aligned()
+	for _, view in pairs(Units.views) do
+		if MOCK.models and view.visible and not view.dead then
+			local p = view.actor.pos
+			local x, y = view.scene:Project3DPointTo2D(p[1], p[2], p[3])
+			local b = Board.Point(view.x, view.y, view.height)
+			assert(math.abs(x / MOCK.scale - b[1]) < 1 and math.abs(y / MOCK.scale - b[2]) < 1, "model is off its tile")
+		end
+	end
+end
+aligned()
+for _ = 1, 4 do
+	key("Q"); Board.frame.scripts.OnMouseWheel(Board.frame, 1); aligned()
+	for x = 1, 14, 3 do for y = 1, 12, 3 do
+		if Game.battle.map.tiles[x][y].height == 0 then
+			local p = Board.Point(x, y, 0)
+			local px, py = Board:Pick(p[1], p[2])
+			local back = Board:Cell(px, py)
+			assert((px == x and py == y) or back.height > 0, "picked the wrong tile")
+		end
+	end end
+end
+Camera.zoom = 1; Game:Zoom(-1)
+
+-- A click moves the selected fighter and spends an action.
+local unit = Game.selected
+local goal
+for _, n in pairs(Game.nodes) do if n.stop and n.from and n.cost <= 3 and n.cost >= 2 and not Units:Pick(unpack(Board.Point(n.x, n.y, 0))) then goal = n end end
+point(goal.x, goal.y)
+assert(Game.hover.x == goal.x and Game.hover.y == goal.y, "hover finds the tile")
+click(); settle()
+assert(unit.x == goal.x and unit.y == goal.y and unit.ap == 1, "moved")
+
+local function battle(limit)
+	local turns = 0
+	while not Game.battle.over and turns < limit do
+		turns = turns + 1
+		assert(Game:PlayersTurn())
+		local u = Game.selected
+		local best
+		for i, id in ipairs(u.abilities) do
+			local a = Data.abilities[id]
+			if Game.battle:Usable(u, id) and not Game.ability then
+				key(tostring(i))
+				if a.kind ~= "self" and Game.target and (Game.target.side == "enemy" or Game.target.hp < Game.target.maxHp) then best = a key("TAB") key("ENTER") break end
+				if a.kind == "aoe" or a.kind == "trap" or a.kind == "blink" then
+					local foe
+					for _, e in ipairs(Game.battle:Living("enemy")) do if e.visible and Game.battle:CanTargetTile(u, a, e.x, e.y) then foe = e end end
+					if foe then point(foe.x, foe.y) click() click() best = a break end
+				end
+				if Game.ability then click("RightButton") end
+			end
+		end
+		if not best then
+			assert(not Game.ability, "right click cancels")
+		end
+		if not best and u.ap == 2 then
+			local pick, score
+			for _, n in pairs(Game.nodes) do
+				local s = n.x + n.y + (Rules.HasAnyCover(Game.battle.map, n.x, n.y) and 3 or 0) + math.random()
+				if n.stop and n.from and (not score or s > score) then pick, score = n, s end
+			end
+			point(pick.x, pick.y)
+			if Game.hover.x == pick.x and Game.hover.y == pick.y and not Game.hover.unit then click() else Game.battle:Move(u, pick.x, pick.y) end
+		elseif not best then
+			key(tostring(#u.abilities - 1)) key("SPACE") -- overwatch
+		end
+		settle(); aligned()
+		for _, v in pairs(Units.views) do
+			assert(v.hp == v.unit.hp and v.dead == (v.unit.dead or false), v.unit.name .. " screen out of step")
+			if not v.dead then assert(v.x == v.unit.x and v.y == v.unit.y, v.unit.name .. " drawn on the wrong tile") end
+		end
+		for _, cell in ipairs(Board.order) do
+			local tile = Game.battle.map.tiles[cell.x][cell.y]
+			assert(cell.object == (tile.object and tile.object.kind) and cell.fire == (tile.fire ~= nil), "board out of step")
+		end
+	end
+end
+for round = 1, 3 do
+	battle(200)
+	assert(Game.battle.over and not ZC.HUD.result.hidden, "result shown")
+	Game:NewBattle(); settle()
+end
+
+-- Entering combat hides the window; no protected calls are made.
+MOCK.combat = true
+for _, f in ipairs(MOCK.all) do if f.scripts.OnEvent then f.scripts.OnEvent(f, "PLAYER_REGEN_DISABLED") end end
+assert(Game.window.hidden)
+SlashCmdList.ZEPPELINCOMMAND("")
+assert(Game.window.hidden, "stays closed in combat")
+key("1")
+MOCK.combat = false
+
+-- Without models or projection data the token view still plays.
+MOCK.models, MOCK.project = false, "none"
+SlashCmdList.ZEPPELINCOMMAND("new"); settle()
+assert(Camera.status:find("estimated"))
+for _, v in pairs(Units.views) do if v.visible then assert(not v.token.hidden and v.scene.hidden, "token shown") end end
+battle(3)
+for _, c in ipairs({ "debug", "tokens", "sound", "scale 0.9", "help" }) do SlashCmdList.ZEPPELINCOMMAND(c) end
