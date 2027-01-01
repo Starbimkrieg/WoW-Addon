@@ -89,7 +89,7 @@ function Units:Add(unit)
 	view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
 	view.yaw = unit.side == "player" and pi / 4 or -3 * pi / 4
 	view.alpha, view.loaded, view.age = 1, false, 0
-	view.sight = nil
+	view.sight, view.serial = nil, nil
 	self:LoadModel(view)
 	self:UpdatePlate(view)
 	return view
@@ -99,6 +99,7 @@ function Units:Load(battle)
 	self.map = battle.map
 	for _, view in pairs(self.views or {}) do
 		if view.scene then view.scene:Hide() end
+		if view.own then view.scene, view.actor, view.own = view.own.scene, view.own.actor, nil end
 		view.token:Hide()
 		view.plate:Hide()
 		self.pool[#self.pool + 1] = view
@@ -126,6 +127,13 @@ function Units:LoadModel(view)
 	end
 	view.accepted = nil
 	if not actor then return end
+	local body = self:Borrow(view)
+	if body then
+		view.accepted = true
+		body.actor:SetAlpha(1)
+		self:Play(view, ANIM.stand)
+		return
+	end
 	local ok, result
 	if unit.isPlayer and actor.SetModelByUnit then
 		ok, result = pcall(actor.SetModelByUnit, actor, "player", false, true)
@@ -135,6 +143,37 @@ function Units:LoadModel(view)
 	view.accepted = ok and result ~= false
 	actor:SetAlpha(1)
 	self:Play(view, ANIM.stand)
+end
+
+-- A campaign fighter's own dressed body, taken over from the wardrobe.
+function Units:Borrow(view)
+	local campaign = ZC.Game.campaignBattle and ZC.Game.campaign
+	local fighter = campaign and view.unit.side == "player" and campaign:Fighter(view.unit.fighter)
+	local body = fighter and ZC.Wardrobe:Body(fighter)
+	if not body then return end
+	if not view.own then
+		view.own = { scene = view.scene, actor = view.actor }
+		view.scene:Hide()
+	end
+	view.scene, view.actor, view.serial = body.scene, body.actor, body.serial
+	body.scene:SetParent(Board.frame)
+	body.scene:ClearAllPoints()
+	body.scene:SetAllPoints(Board.frame)
+	return body
+end
+
+-- Somebody's real looks became available in the middle of a battle.
+function Units:Redress()
+	for _, view in pairs(self.views or {}) do
+		if view.unit.side == "player" and not view.dead and view.actor then
+			local before = view.serial
+			if self:Borrow(view) and view.serial ~= before then
+				view.accepted, view.loaded, view.age = true, false, 0
+				self:Play(view, ANIM.stand)
+				self:Place(view)
+			end
+		end
+	end
 end
 
 function Units:Color(unit)

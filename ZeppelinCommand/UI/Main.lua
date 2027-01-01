@@ -2,7 +2,7 @@
 local ADDON, ZC = ...
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
 local Camera, Board, Units, HUD = ZC.Camera, ZC.Board, ZC.Units, ZC.HUD
-local Campaign, Guild, Screens = ZC.Campaign, ZC.Guild, ZC.Screens
+local Campaign, Guild, Screens, Wardrobe = ZC.Campaign, ZC.Guild, ZC.Screens, ZC.Wardrobe
 local Game = { tweens = {}, wait = 0, index = 1 }
 ZC.Game = Game
 
@@ -940,6 +940,11 @@ end
 
 function Game:Update(elapsed)
 	elapsed = math.min(elapsed, 0.1)
+	Wardrobe:Update(elapsed)
+	if Wardrobe.changed then
+		Wardrobe.changed = nil
+		if self.mode == "camp" then Screens:Refresh() elseif self.campaignBattle then Units:Redress() end
+	end
 	if self.mode == "camp" then Screens:Update(elapsed) return end
 	if not self.battle then return end
 	if self.recheck then
@@ -1030,7 +1035,10 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 		say("sound " .. (ZC.db.mute and "off" or "on") .. ".")
 	elseif command == "debug" then
 		say("camera " .. Camera.status)
-		print(("map art %s, guild members read %d"):format(tostring(Screens.atlas), #Guild.members))
+		print(("map art %s, guild members read %d, guildies' gear remembered %d"):format(tostring(Screens.atlas), #Guild.members, Wardrobe:Count()))
+		for name, body in pairs(Wardrobe.bodies) do
+			print(("%s: %s, sex %s, dressed %s"):format(name, body.kind, tostring(body.person.sex), tostring(body.finished)))
+		end
 		print(Camera.raw or "no projection data")
 		local scene = Units.probe
 		if scene and scene.GetLightType then

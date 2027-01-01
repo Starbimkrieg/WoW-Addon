@@ -84,6 +84,7 @@ end
 
 function Screens:Show()
 	self.campaign = self.game.campaign
+	if self.preview then self.preview.shown = nil end -- the board may have used the same bodies
 	self.root:Show()
 	self.squad = {}
 	self.threat = nil
@@ -441,26 +442,32 @@ function Screens:CreateList(root)
 	self:CreatePreview(card)
 end
 
-function Screens:CreatePreview(card)
-	local ok, scene = pcall(CreateFrame, "ModelScene", nil, card)
-	if not (ok and scene and scene.CreateActor and scene.SetCameraOrientationByAxisVectors) then return end
-	scene:SetPoint("TOPLEFT", 20, -58)
-	scene:SetPoint("BOTTOMRIGHT", -20, 190)
-	scene:EnableMouse(false)
-	ZC.Units.Light(scene)
+-- The card's stage: a camera on a fighter standing at the origin.
+local function stage(scene, actor, card)
+	scene:SetParent(card)
+	scene:ClearAllPoints()
+	scene:SetPoint("TOPLEFT", card, "TOPLEFT", 20, -58)
+	scene:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -20, 190)
+	scene:SetFrameLevel(card:GetFrameLevel() + 2)
 	scene:SetCameraFieldOfView(0.6)
 	scene:SetCameraNearClip(0.1)
 	scene:SetCameraFarClip(100)
 	scene:SetCameraPosition(7.2, 0, 1.15)
-	local s = ZC.Camera.side
-	scene:SetCameraOrientationByAxisVectors(-1, 0, 0, 0, s, 0, 0, 0, 1)
+	scene:SetCameraOrientationByAxisVectors(-1, 0, 0, 0, ZC.Camera.side, 0, 0, 0, 1)
 	if scene.SetLightDirection then scene:SetLightDirection(-0.8, 0.35, -0.49) end
+	actor:SetPosition(0, 0, 0)
+	actor:SetYaw(0.35)
+	actor:SetAlpha(1)
+	scene:Show()
+end
+
+function Screens:CreatePreview(card)
+	local scene = ZC.Units:NewScene()
+	if not scene then return end
 	local made, actor = pcall(scene.CreateActor, scene)
 	if not (made and actor) then return end
 	if actor.SetUseCenterForOrigin then actor:SetUseCenterForOrigin(false, false, false) end
-	actor:SetPosition(0, 0, 0)
-	actor:SetYaw(0.35)
-	self.preview = { scene = scene, actor = actor }
+	self.preview = { scene = scene, actor = actor, npc = { scene = scene, actor = actor } }
 end
 
 function Screens:CheckPreview(elapsed)
@@ -472,17 +479,26 @@ function Screens:CheckPreview(elapsed)
 	end
 end
 
+-- Dressed as themselves if the wardrobe has a body for them, otherwise as an NPC of their class.
 function Screens:ShowModel(person)
 	local preview = self.preview
 	if not preview then return end
-	preview.scene:SetShown(person ~= nil)
-	if not person then preview.shown = nil return end
-	local display = self.game:Look(person)
-	local key = person.isPlayer and "player" or display
-	if preview.shown == key then return end
-	preview.shown, preview.waiting = key, 0
-	if person.isPlayer then pcall(preview.actor.SetModelByUnit, preview.actor, "player", false, true)
-	else pcall(preview.actor.SetModelByCreatureDisplayID, preview.actor, display) end
+	local keep = {}
+	for _, fighter in ipairs(self.campaign.data.roster) do keep[fighter.name] = true end
+	if person then keep[person.name] = true end
+	ZC.Wardrobe:Trim(keep)
+	local body = person and ZC.Wardrobe:Body(person)
+	local display = person and not body and self.game:Look(person)
+	local key = body and body.serial or display and "npc" .. display
+	if preview.shown == key and key then return end
+	preview.scene:Hide()
+	preview.shown = key
+	if not person then return end
+	local source = body or preview.npc
+	preview.scene, preview.actor, preview.waiting = source.scene, source.actor, 0
+	if not body then pcall(source.actor.SetModelByCreatureDisplayID, source.actor, display) end
+	stage(source.scene, source.actor, self.card)
+	pcall(source.actor.SetAnimation, source.actor, 0)
 end
 
 local CLASSES = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }

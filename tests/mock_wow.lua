@@ -91,6 +91,16 @@ end
 function Frame:CreateTexture(_, layer, _, sub) return region(Texture, self, { layer = layer or "ARTWORK", sub = sub or 0, offsets = {} }) end
 function Frame:CreateFontString(_, layer, font) return region(Text, self, { layer = layer or "ARTWORK", sub = 0, size = SIZES[font] or 10, tint = (font or ""):find("Normal") and not (font or ""):find("Number") and { 1, .82, 0, 1 } or { 1, 1, 1, 1 } }) end
 function Frame:SetFrameLevel(l) assert(l >= 0 and l < 10000); self.level = l end
+function Frame:SetParent(parent)
+	for i, child in ipairs(self.parent.children) do if child == self then table.remove(self.parent.children, i) break end end
+	self.parent = parent
+	parent.children[#parent.children + 1] = self
+end
+function Frame:IsVisible()
+	local f = self
+	while f do if f.hidden then return false end f = f.parent end
+	return true
+end
 function Frame:GetFrameLevel() return self.level end
 function Frame:SetScript(n, f) self.scripts[n] = f end
 function Frame:IsMouseOver()
@@ -118,7 +128,14 @@ function Actor:SetYaw(y) assert(y == y); self.yaw = y end
 function Actor:SetAlpha(a) self.alpha = a end
 function Actor:SetAnimation(a) assert(type(a) == "number"); self.anim = a end
 function Actor:SetModelByCreatureDisplayID(d) assert(type(d) == "number"); self.display = d; return MOCK.models end
-function Actor:SetModelByUnit(u) self.display = u; return MOCK.models end
+function Actor:SetModelByUnit(u, _, worn, _, _, _, race)
+	assert(MOCK.units[u], "no such unit " .. tostring(u))
+	self.display, self.sex, self.race, self.worn = u, MOCK.units[u].sex, race, worn and "own" or {}
+	return MOCK.models
+end
+function Actor:Undress() self.worn = {} end
+function Actor:TryOn(link, hand) assert(link:match("^item:%d+$")) assert(type(self.worn) == "table") self.worn[#self.worn + 1] = tonumber(link:match("%d+")) end
+function Actor:SetSheathed() end
 function Actor:IsLoaded() return MOCK.models end
 Actor.SetUseCenterForOrigin = noop
 local Scene = class(Frame)
@@ -162,8 +179,22 @@ PlaySound = noop
 unpack = unpack or table.unpack
 function UnitClass() return "Mage", "MAGE" end
 function UnitName() return "Erikk" end
+MOCK.units = { player = { guid = "Player-1-99", sex = 3 } }
+MOCK.now = 100
+function GetTime() return MOCK.now end
+function time() return 1000 + MOCK.now end
+function UnitExists(u) return MOCK.units[u] ~= nil end
+function UnitIsPlayer(u) return not MOCK.units[u].npc end
+function UnitIsVisible() return true end
+function UnitGUID(u) return MOCK.units[u] and MOCK.units[u].guid end
+function UnitIsInMyGuild(u) return MOCK.units[u].mate end
+function CanInspect() return true end
+function NotifyInspect(u) MOCK.inspected = u end
+function GetInventoryItemID(u, slot) return MOCK.units[u].items and MOCK.units[u].items[slot] end
+function MOCK.fire(event, ...) for _, f in ipairs(MOCK.all) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end end
+C_Timer = { After = function(_, run) run() end }
 function UnitRace() return "Gnome", "Gnome" end
-function UnitSex() return 3 end
+function UnitSex(u) return MOCK.units[u or "player"].sex end
 MOCK.guild = {}
 local races, classes = { "Human", "Dwarf", "NightElf", "Gnome" }, { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "MAGE", "WARLOCK", "DRUID" }
 local first = { "Ael", "Bor", "Cyn", "Dar", "Eth", "Fen", "Gal", "Hro" }
@@ -242,6 +273,7 @@ function MOCK.load(root)
 		if line:find("%.lua$") then assert(loadfile(root .. "/ZeppelinCommand/" .. line:gsub("\\", "/")))("ZeppelinCommand", ZC) end
 	end
 	for _, f in ipairs(all) do if f.scripts.OnEvent then f.scripts.OnEvent(f, "ADDON_LOADED", "ZeppelinCommand") end end
+	MOCK.fire("PLAYER_LOGIN")
 	return ZC
 end
 function MOCK.tick(ZC, seconds)
