@@ -179,8 +179,9 @@ function Rules.HitChance(map, attacker, target, ability, ax, ay, reaction)
 	local crit = (attacker.crit or 5) + (ability.crit or 0)
 	if state == "flanked" or state == "open" then crit = crit + Rules.EXPOSED_CRIT end
 	if target.status.hunker or reaction then crit = 0 end
+	if attacker.status.stealth then crit = 100 end
 	return {
-		chance = max(5, min(95, total)), crit = max(0, min(100, crit)),
+		chance = ability.sure and 100 or max(5, min(95, total)), crit = max(0, min(100, crit)),
 		cover = cover, state = state, parts = parts, distance = distance,
 	}
 end

@@ -1,5 +1,5 @@
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Champion", "Battle", "AI", "Campaign", "Looks" }) do
+for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign", "Looks" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle

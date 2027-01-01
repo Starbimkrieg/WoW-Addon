@@ -103,7 +103,7 @@ press(arms[5]) assert(not smith.talents.mortal_strike, "locked")
 arms[1].scripts.OnEnter(arms[1])
 for i = 1, 5 do press(arms[i]) end
 assert(smith.talents.mortal_strike and Game.campaign:Points(smith) == 0)
-Screens.pick = data.roster[1] Screens:Refresh() -- a mage has no trees yet
+Screens.pick = data.roster[1] Screens:Refresh()
 MOCK.dump()
 press(Screens.card.talents)
 assert(not Screens.list.hidden)
@@ -118,7 +118,16 @@ data.stash = {}
 press(Screens.tabs.map)
 data.gold = 100
 
+local capstones = { paladin = { 11, 12, 13, 15 }, hunter = { 1, 2, 3, 5 }, warlock = { 6, 7, 8, 10 }, mage = { 1, 2, 3, 5 }, rogue = { 11, 12, 13, 15 }, priest = { 11, 12, 13, 15 }, warrior = { 6, 7, 8, 10 }, druid = { 6, 7, 8, 10 } }
 local function mission()
+	-- everyone flies with a capstone, so that companions and the like are played on the real screen
+	for _, f in ipairs(Game.campaign.data.roster) do
+		f.xp = math.max(f.xp, 50)
+		for _, n in ipairs(capstones[f.class] or {}) do
+			Game.campaign:Learn(f, ZC.Data.talents[f.class][math.floor((n - 1) / 5) + 1][(n - 1) % 5 + 1].id)
+		end
+	end
+	Screens:Refresh()
 	for _, row in ipairs(Screens.side.rows) do
 		if not row.hidden and row.fighter.recovering == 0 and not Screens:InSquad(row.fighter.id) and #Screens.squad < 4 then press(row) end
 	end
@@ -138,7 +147,7 @@ local function fight(turns)
 	end
 end
 
-local missions, relogs = 0, 0
+local missions, relogs, companions = 0, 0, 0
 while not Game.campaign.data.over and missions < 8 do
 	if #Game.campaign:Ready() >= 3 and #Game.campaign.data.threats > 0 then
 		missions = missions + 1
@@ -166,6 +175,7 @@ while not Game.campaign.data.over and missions < 8 do
 		end
 		fight(60)
 		assert(Game.battle.over and not ZC.HUD.result.hidden)
+		for _, u in ipairs(Game.battle.units) do if u.owner then companions = companions + 1 assert(ZC.Units.views[u.id]) end end
 		MOCK.dump()
 		assert(not Game.campaign.data.mission, "booked")
 		local day, count = Game.campaign.data.day, #Game.campaign.data.news
@@ -183,6 +193,7 @@ while not Game.campaign.data.over and missions < 8 do
 	end
 end
 assert(missions >= 4 and relogs >= 1, "played " .. missions)
+assert(companions > 0, "nobody called a companion")
 
 -- lose, and begin anew
 Game.campaign.data.dread = 99

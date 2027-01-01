@@ -1,6 +1,6 @@
 -- Talents and weapon effects, one by one on a plain map.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Champion", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Champion, Rules = ZC.Data, ZC.Battle, ZC.Champion, ZC.Rules
@@ -28,7 +28,8 @@ end
 local function calm(b) for _, u in ipairs(b.units) do u.crit = -99 end end
 
 -- every talent is well formed, every capstone teaches something new, and every kit fits the bar
-for class, trees in pairs(Data.talents) do
+for _, class in ipairs({ "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }) do
+	local trees = Data.talents[class]
 	eq(#trees, 3)
 	local all = {}
 	for _, tree in ipairs(trees) do
@@ -106,6 +107,74 @@ assert(b:Use(me, "t_tranquility")) for i = 1, 3 do eq(b.units[i].hp, 10) end
 me.ap = 1
 assert(b:Use(me, "rejuvenation", b.units[2])) eq(b.units[2].hp, 15)
 b:EndSide() b:EndSide() eq(b.units[2].hp, 17, "keeps healing")
+
+local function near(u, e) e.x, e.y = u.x + 1, u.y end
+-- Hunter
+b, me, e1 = field({ "call_wolf", "ferocity" }, "hunter")
+assert(b:Use(me, "t_call_wolf", nil, 3, 2))
+local wolf = b.units[#b.units]
+eq(wolf.name, "A's wolf") eq(wolf.maxHp, 11) eq(wolf.side, "player") eq(wolf.ap, 1)
+assert(not b:Use(me, "t_call_wolf", nil, 3, 1), "once")
+wolf.crit = -99 near(wolf, e1) e1.hp = 30 assert(b:Use(wolf, "pet_bite", e1)) eq(e1.hp, 25)
+local saved = Battle.Restore(b:Save(), low)
+eq(saved.units[#saved.units].abilities[1], "pet_bite")
+for i = 1, 3 do b.units[i].dead = true end
+b:CheckEnd() eq(b.over, "defeat", "a wolf can't win alone")
+b, me, e1 = field({ "kill_shot" }, "hunter") calm(b)
+e1.hp = 15 assert(b:Use(me, "t_kill_shot", e1)) eq(e1.hp, 7) eq(me.ap, 0)
+me.ap, me.cooldowns = 1, {} b:Use(me, "t_kill_shot", e1) assert(e1.dead) eq(me.ap, 1)
+b, me, e1 = field({ "wyvern_sting" }, "hunter") calm(b)
+assert(b:Use(me, "t_wyvern_sting", e1)) eq(e1.status.sleep, 2)
+b:EndSide() eq(e1.ap, 0) b:EndSide() eq(e1.status.sleep, 1)
+b:Use(me, "shoot", e1) eq(e1.status.sleep, nil, "awake")
+-- Mage
+b, me, e1 = field({ "presence" }, "mage") calm(b)
+assert(b:Use(me, "t_presence")) eq(me.ap, 2)
+b:Use(me, "frostbolt", e1) eq(me.ap, 1) b:Use(me, "fire_blast", e1) eq(me.ap, 0) eq(e1.hp, 30 - 3 - 4)
+b, me, e1 = field({ "pyroblast", "ignite" }, "mage") calm(b)
+assert(b:Use(me, "t_pyroblast", e1)) eq(e1.hp, 22) eq(e1.dotDamage, 2) eq(me.ap, 0)
+b, me, e1, e2 = field({ "frost_nova", "shatter" }, "mage") calm(b)
+near(me, e1)
+assert(b:Use(me, "t_frost_nova")) eq(e1.status.root, 1) eq(e2.status.root, nil) eq(me.ap, 1)
+b:Use(me, "fire_blast", e1) eq(e1.hp, 30 - 1 - 4 - 2, "shatter")
+-- Rogue
+b, me, e1, e2, e3 = field({ "killing_spree" }, "rogue") calm(b)
+assert(b:Use(me, "t_killing_spree", e1)) eq(e1.hp + e2.hp + e3.hp, 81, "all three struck")
+b, me, e1 = field({ "vanish" }, "rogue")
+near(me, e1)
+assert(b:Use(me, "t_vanish")) assert(not b:CanTarget(e1, b:Ability(e1, e1.basic), me), "unseen")
+me.crit = 0 eq(Rules.HitChance(b.map, me, e1, b:Ability(me, "sinister_strike")).crit, 100)
+b:EndSide() b:EndSide() eq(me.status.stealth, 1)
+near(me, e1) b:Use(me, "sinister_strike", e1) eq(me.status.stealth, nil)
+b, me, e1 = field({ "mutilate" }, "rogue") calm(b) near(me, e1)
+b:Use(me, "t_mutilate", e1) eq(e1.hp, 25) eq(e1.status.dot, 3)
+-- Priest
+b, me = field({ "infusion" }, "priest")
+b.units[2].ap = 0 assert(not b:CanTarget(me, b:Ability(me, "t_infusion"), me))
+assert(b:Use(me, "t_infusion", b.units[2])) eq(b.units[2].ap, 1)
+b, me, e1 = field({ "holy_nova" }, "priest") near(me, e1)
+b.units[2].hp = 3
+assert(b:Use(me, "t_holy_nova")) eq(e1.hp, 27) eq(b.units[2].hp, 6)
+b, me, e1, e2 = field({ "mind_control" }, "priest") calm(b)
+assert(b:Use(me, "t_mind_control", e1)) eq(e1.status.stun, 1)
+assert(e2.hp + e3.hp < 60 or b.units[6].hp < 30, "it turned on a friend")
+-- Paladin
+b, me = field({ "lay_hands" }, "paladin")
+b.units[2].hp = 1 assert(b:Use(me, "t_lay_hands", b.units[2])) eq(b.units[2].hp, b.units[2].maxHp) eq(me.ap, 1)
+b, me, e1 = field({ "protection" }, "paladin")
+assert(b:Use(me, "t_protection", b.units[2])) b:Hurt(b.units[2], 50) eq(b.units[2].hp, b.units[2].maxHp)
+b:EndSide() assert(b.units[2].status.immune) b:EndSide() assert(not b.units[2].status.immune)
+b, me, e1, e2 = field({ "divine_storm" }, "paladin") near(me, e1) e2.x, e2.y = me.x + 1, me.y + 1
+me.hp = 5 assert(b:Use(me, "t_divine_storm")) eq(e1.hp + e2.hp, 52) eq(me.hp, 9)
+-- Warlock
+b, me, e1, e2, e3 = field({ "seed", "siphon_life" }, "warlock")
+assert(b:Use(me, "t_seed", nil, 7, 5)) eq(e1.status.dot, 3) eq(e2.status.dot, 3)
+me.hp = 4 b:EndSide() eq(e1.hp, 28) assert(me.hp >= 6, "siphon")
+b, me, e1 = field({ "voidwalker" }, "warlock")
+assert(b:Use(me, "t_voidwalker", nil, 3, 2)) assert(b:Use(b.units[#b.units], "taunt")) eq(e1.status.taunt, #b.units)
+b, me, e1 = field({ "chaos_bolt" }, "warlock") calm(b) e1.armor = 5
+eq(Rules.HitChance(b.map, me, e1, b:Ability(me, "t_chaos_bolt")).chance, 100)
+b:Use(me, "t_chaos_bolt", e1) eq(e1.hp, 24)
 
 -- gear tables
 for key, item in pairs(Data.items) do

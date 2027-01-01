@@ -80,7 +80,7 @@ end
 ---------------------------------------------------------------- squad list
 function HUD:CreateSquad(root)
 	self.squad = {}
-	for i = 1, 4 do
+	for i = 1, 8 do -- four fighters and their companions
 		local row = panel(root, 176, 42)
 		row:SetPoint("TOPLEFT", 10, -10 - (i - 1) * 45)
 		row.name = text(row, "GameFontNormalSmall")
@@ -110,7 +110,7 @@ end
 function HUD:UpdateSquad(battle, selected)
 	local i = 0
 	for _, unit in ipairs(battle.units) do
-		if unit.side == "player" then
+		if unit.side == "player" and ZC.Units.views[unit.id] then
 			i = i + 1
 			local row, view = self.squad[i], ZC.Units.views[unit.id]
 			row.unit = unit
@@ -175,10 +175,10 @@ function HUD:AbilityTooltip(b)
 	GameTooltip:AddLine(a.name, 1, 1, 1)
 	local facts = {}
 	if a.range and a.range > 1 then facts[#facts + 1] = "Range " .. a.range end
-	if a.damage then
-		facts[#facts + 1] = a.damage[1] .. "-" .. a.damage[2] .. ((a.kind == "heal" or a.nova == "ally") and " healing" or " damage")
+	if a.damage and a.damage[1] < 30 then
+		facts[#facts + 1] = a.damage[1] .. "-" .. a.damage[2] .. ((a.nova == "both" and " healing and damage" or (a.kind == "heal" or a.nova == "ally") and " healing") or " damage")
 	end
-	if a.cooldown then facts[#facts + 1] = a.cooldown .. " turn cooldown" end
+	if a.cooldown and a.cooldown <= 30 then facts[#facts + 1] = a.cooldown .. " turn cooldown" end
 	if #facts > 0 then GameTooltip:AddLine(table.concat(facts, ", "), 0.8, 0.8, 0.8) end
 	GameTooltip:AddLine(a.text or "", 1, 0.82, 0, true)
 	if b.reason then GameTooltip:AddLine(b.reason, 1, 0.3, 0.3) end
@@ -203,7 +203,7 @@ function HUD:UpdateActions(battle, unit, ability, busy)
 			b.icon:SetDesaturated(not usable)
 			b.icon:SetAlpha((usable and not busy) and 1 or 0.5)
 			b.glow:SetShown(ability == b.ability)
-			b.cooldown:SetText(unit.cooldowns[id] or "")
+			b.cooldown:SetText((unit.cooldowns[id] or 99) <= 30 and unit.cooldowns[id] or "")
 		end
 	end
 	self.endTurn:SetEnabled(not busy)
@@ -268,7 +268,7 @@ function HUD:ShowTarget(ability, target, odds, prompt)
 	p.title:SetText(target and (ability.name .. ": " .. target.name) or ability.name)
 	for _, line in ipairs(p.lines) do line[1]:SetText("") line[2]:SetText("") end
 	p.chance:SetText("")
-	p.damage:SetText(ability.damage and ability.damage[1] .. "-" .. ability.damage[2]
+	p.damage:SetText(ability.damage and ability.damage[1] < 30 and ability.damage[1] .. "-" .. ability.damage[2]
 		.. ((ability.kind == "heal" or ability.nova == "ally") and " healing" or " damage") or "")
 	if odds then
 		local state = STATES[odds.state]
@@ -355,7 +355,7 @@ function HUD:ShowResult(battle, report)
 	p.title:SetText(won and "Victory" or "The squad is lost")
 	local fallen = {}
 	for _, unit in ipairs(battle.units) do
-		if unit.side == "player" and unit.dead then fallen[#fallen + 1] = unit.name end
+		if unit.side == "player" and unit.dead and not unit.owner then fallen[#fallen + 1] = unit.name end
 	end
 	local lines = {
 		won and ("The %s %s are driven back."):format(battle.tribe, ZC.Data.foes[battle.foes].plural) or "No one came back to the zeppelin.",

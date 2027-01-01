@@ -278,7 +278,7 @@ end
 
 -- danger 1..5 to enemy count and level.
 function Campaign.Force(danger)
-	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 3, 4, 6 })[danger]
+	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 3, 5, 6 })[danger]
 end
 
 function Campaign.DreadFor(danger) return 8 + danger * 3 end
@@ -358,9 +358,9 @@ function Campaign:Launch(threatId, squad, look)
 	local fighters = {}
 	for i, id in ipairs(squad) do
 		local fighter = self:Fighter(id)
-		local hp, aim = Campaign.Strength(fighter)
+		local hp, aim, level = Campaign.Strength(fighter)
 		fighters[i] = { id = id, class = fighter.class, name = fighter.name, isPlayer = fighter.isPlayer,
-			maxHp = hp, aim = aim, display = look and look(fighter) or 0, talents = {}, gear = {} }
+			maxHp = hp, aim = aim, level = level, display = look and look(fighter) or 0, talents = {}, gear = {} }
 		for id in pairs(fighter.talents) do fighters[i].talents[id] = true end
 		for slot, item in pairs(fighter.gear) do
 			fighters[i].gear[slot] = { key = item.key, upgrade = item.upgrade, coating = item.coating }

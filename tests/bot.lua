@@ -16,17 +16,32 @@ local function check(b)
 end
 
 local function play(u, b)
-	for _ = 1, 6 do
+	for _ = 1, 8 do
 		if u.dead or b.over or u.ap <= 0 then return end
 		-- try every ability in random order on the best target, sometimes; else move
-		local acted = false
+		local acted, prepared = false, false
 		local bestId, bestTarget, bestValue, bx, by
 		for _, id in ipairs(u.abilities) do
 			local a = b:Ability(u, id)
-			if b:Usable(u, id) then
+			if not prepared and b:Usable(u, id) then
+				-- abilities without a target of their own
+				local there = 0
+				for _, e in ipairs(b:Living("enemy")) do if e.visible and Rules.Distance(u.x, u.y, e.x, e.y) < 10 then there = there + 1 end end
+				if a.nova then
+					local n = 0
+					for _, t in ipairs(b.units) do if b:InNova(u, a, t) then n = n + 1 end end
+					if n * 3 > (bestValue or 1.5) then bestId, bestTarget, bestValue, bx = id, nil, n * 3, nil end
+				elseif (a.presence or a.stealth) and there > 0 and not u.status.presence and not u.status.stealth then
+					assert(b:Use(u, id)) prepared = true
+				elseif a.kind == "summon" and there > 0 then
+					for _, spot in ipairs(b:Area(u.x, u.y, 2)) do
+						if b:CanTargetTile(u, a, spot.x, spot.y) and not b:UnitAt(spot.x, spot.y) then assert(b:Use(u, id, nil, spot.x, spot.y)) prepared = true break end
+					end
+				end
 				for _, t in ipairs(b:Targets(u, a)) do
 					local value
 					if a.kind == "heal" then value = (t.maxHp - t.hp) >= 4 and 5 or 0
+					elseif a.infuse then value = t.ap == 0 and 4 or 0
 					elseif a.kind == "shield" then value = t.hp < t.maxHp and 3 or 0
 					else value = Rules.HitChance(b.map, u, t, a).chance / 100 * (a.damage[1] + a.damage[2]) / 2 end
 					if value > (bestValue or 1.5) then bestId, bestTarget, bestValue = id, t, value end
@@ -40,7 +55,9 @@ local function play(u, b)
 				end
 			end
 		end
-		if bestId then
+		if prepared then
+			acted = true
+		elseif bestId then
 			acted = b:Use(u, bestId, bestTarget, not bestTarget and bx or nil, by)
 			assert(acted, bestId .. " refused a legal target")
 		else

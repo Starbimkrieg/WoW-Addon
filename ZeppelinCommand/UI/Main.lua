@@ -423,7 +423,7 @@ end
 local HINTS = {
 	attack = "Click a target, then click it again to attack.", charge = "Pick an enemy to charge.",
 	aoe = "Click a tile to aim, click it again to cast.", trap = "Click a tile, then again to set the trap.",
-	blink = "Click a tile, then again to blink there.", heal = "Pick a wounded ally.", shield = "Pick an ally.",
+	blink = "Click a tile, then again to blink there.", heal = "Pick a wounded ally.", summon = "Click a tile, then again to summon there.", shield = "Pick an ally.",
 }
 
 function Game:Refresh()
@@ -472,14 +472,15 @@ function Game:Refresh()
 			odds = Rules.HitChance(battle.map, unit, self.target, ability, x, y)
 			self:MarkCover(self.target.x, self.target.y, x or unit.x, y or unit.y)
 		end
-	elseif ability.kind == "aoe" or ability.kind == "blink" or ability.kind == "trap" then
+	elseif ability.kind == "aoe" or ability.kind == "blink" or ability.kind == "trap" or ability.kind == "summon" then
 		for _, cell in ipairs(Board.order) do
 			if battle:CanTargetTile(unit, ability, cell.x, cell.y) then Board:Mark(cell.x, cell.y, "mark", 0.6, 0.45, 1, 0.45) end
 		end
 	elseif ability.nova then
-		for _, other in ipairs(battle:Living(ability.nova == "ally" and "player" or "enemy")) do
-			if other.visible and Rules.Range(unit.x, unit.y, other.x, other.y) <= ability.range and (ability.nova == "ally" or battle:Sees(unit, other)) then
-				Board:Mark(other.x, other.y, "ring", ability.nova == "ally" and 0.4 or 1, ability.nova == "ally" and 1 or 0.3, 0.25, 1)
+		for _, other in ipairs(battle.units) do
+			if battle:InNova(unit, ability, other) then
+				local friend = other.side == "player"
+				Board:Mark(other.x, other.y, "ring", friend and 0.4 or 1, friend and 1 or 0.3, 0.25, 1)
 			end
 		end
 	elseif ability.kind == "attack" and not ability.melee then
@@ -791,6 +792,14 @@ function play.attack(game, e)
 	if not e.ability.bolt then return 0.5 end
 	game.pending = { at = 0.4, event = e }
 	return 0.4 + 0.1 + 0.045 * Rules.Distance(e.x, e.y, e.tx, e.ty)
+end
+
+function play.summon(game, e)
+	local view = Units:Add(e.unit)
+	Units:Place(view)
+	game:Flash(e.x, e.y, { 0.7, 0.5, 1 }, 200, 0.7)
+	HUD:UpdateSquad(game.battle, game.selected)
+	return 0.6
 end
 
 -- One link of a chain, from target to target.

@@ -3,7 +3,7 @@
 Turn-based squad tactics inside World of Warcraft: Forever, for flights and dungeon queues.
 Recruit guildies (they don't need the addon), fly them by zeppelin to threats around Azeroth, and keep
 Dread from swallowing the world. The dead stay dead, and a lost campaign starts over from day one.
-Fighters level up into talents (Shaman, Warrior and Druid so far), wear weapons, chests and trinkets won on
+Fighters level up into talents, wear weapons, chests and trinkets won on
 missions, and have their weapons upgraded from recipes that trolls, furbolgs and undead carry.
 Progress is kept per character and saved by logging out or `/reload`, even in the middle of a battle.
 

@@ -257,10 +257,10 @@ end
 function Battle:Usable(unit, id)
 	local ability = self:Ability(unit, id)
 	if unit.dead or self.over or unit.side ~= self.side then return false, "Not your turn" end
-	if unit.ap < ability.cost then
+	if unit.ap < math.max(1, ability.cost) then
 		return false, ability.cost == 2 and unit.ap == 1 and "Needs both actions" or "No actions left"
 	end
-	if (unit.cooldowns[id] or 0) > 0 then return false, "Ready in " .. unit.cooldowns[id] .. " turns" end
+	if (unit.cooldowns[id] or 0) > 0 then return false, unit.cooldowns[id] > 30 and "Already used in this battle" or "Ready in " .. unit.cooldowns[id] .. " turns" end
 	return true
 end
 
@@ -269,9 +269,10 @@ function Battle:CanTarget(unit, ability, target, x, y)
 	x, y = x or unit.x, y or unit.y
 	if target.dead then return false end
 	if ability.kind == "attack" or ability.kind == "charge" then
-		if target.side == unit.side or not target.visible then return false end
+		if target.side == unit.side or not target.visible or target.status.stealth then return false end
 	elseif ability.kind == "heal" or ability.kind == "shield" then
 		if target.side ~= unit.side then return false end
+		if ability.infuse and target == unit then return false end
 		if ability.kind == "heal" and (target.hp >= target.maxHp or target.status.mortal) then return false end
 	else
 		return false
@@ -334,6 +335,14 @@ function Battle:LeapTile(unit, ability, target)
 	return best
 end
 
+function Battle:Leap(unit, tile, ability)
+	self:Emit({ type = "blink", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = tile.x, ty = tile.y })
+	unit.x, unit.y = tile.x, tile.y
+	self:Separate(unit) -- someone unseen may already be crouching there
+	self:UpdateSight()
+	self:Scorch(unit)
+end
+
 -- Kegs can be shot directly; they never dodge.
 function Battle:CanShootObject(unit, ability, x, y)
 	local tile = Rules.Tile(self.map, x, y)
@@ -347,7 +356,7 @@ function Battle:CanTargetTile(unit, ability, x, y)
 	if not tile or Rules.Range(unit.x, unit.y, x, y) > ability.range then return false end
 	if not Rules.HasLine(self.map, unit.x, unit.y, x, y) then return false end
 	if ability.kind == "aoe" then return true end
-	if ability.kind == "blink" or ability.kind == "trap" then
+	if ability.kind == "blink" or ability.kind == "trap" or ability.kind == "summon" then
 		local blocker = self:UnitAt(x, y)
 		if blocker and blocker.visible then return false end
 		if ability.kind == "trap" and self.traps[Rules.Key(x, y)] then return false end
@@ -412,6 +421,11 @@ function Battle:Roll(range) return self.random(range[1], range[2]) end
 function Battle:Hurt(target, amount, info)
 	info = info or {}
 	if target.dead then return end
+	if target.status.immune then
+		self:Emit({ type = "status", unit = target, text = "Immune", visible = target.visible })
+		return
+	end
+	if target.status.sleep and amount > 0 then target.status.sleep = nil end
 	if not info.pure then
 		local armor = target.armor + (target.status.bulwark and 2 or 0)
 		if armor > 0 then amount = max(1, amount - armor) end
@@ -547,21 +561,27 @@ function Battle:Resolve(attacker, target, ability, reaction)
 	local verb = reaction and " (reaction)" or ""
 	if hit then
 		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0) + (target.status.storm and 2 or 0)
+			+ (attacker.perks and attacker.perks.shatter and (target.status.chill or target.status.root) and 2 or 0)
+		if ability.execute and target.hp <= target.maxHp / 2 then amount = amount * 2 end
 		if crit then amount = floor(amount * 1.5 + 0.5) end
 		self:Log(("%s%s hits %s%s (%d%%)."):format(
 			attacker.name, verb, target.name, crit and " critically" or "", odds.chance))
 		local before = target.hp
-		self:Hurt(target, amount, { crit = crit })
+		self:Hurt(target, amount, { crit = crit, pure = ability.sure })
 		if ability.leech and not attacker.dead then self:Mend(attacker, max(1, floor((before - target.hp) * ability.leech + 0.5))) end
 		if ability.rush and target.dead then
 			attacker.ap = 1
-			self:Emit({ type = "status", unit = attacker, text = "Bloodthirst!", visible = attacker.visible })
+			self:Emit({ type = "status", unit = attacker, text = ability.name .. "!", visible = attacker.visible })
 		end
 		local perks = attacker.perks or {}
 		if not target.dead then
 			if ability.storm then
 				target.status.storm = ability.storm
 				self:Emit({ type = "status", unit = target, text = "Charged", visible = target.visible })
+			end
+			if ability.sleep and not target.status.immune then
+				target.status.sleep, target.status.overwatch = ability.sleep, nil
+				self:Emit({ type = "status", unit = target, text = "Asleep", visible = target.visible })
 			end
 			if ability.mortal then
 				target.status.mortal = ability.mortal
@@ -623,7 +643,9 @@ end
 
 function Battle:Spend(unit, ability)
 	unit.ap = unit.ap - ability.cost
-	if ability.ends then unit.ap = 0 end
+	if ability.ends then
+		if unit.status.presence then unit.status.presence = nil else unit.ap = 0 end
+	end
 	if ability.cooldown then unit.cooldowns[ability.id] = ability.cooldown end
 end
 
@@ -633,6 +655,7 @@ function Battle:Use(unit, id, target, x, y)
 	if not self:Usable(unit, id) then return false end
 	local kind = ability.kind
 	self.credit = unit
+	local hidden = unit.status.stealth and (kind == "attack" or kind == "charge" or kind == "aoe" or ability.nova == "enemy" or ability.nova == "both")
 
 	if kind == "attack" and not target and x then
 		if not self:CanShootObject(unit, ability, x, y) then return false end
@@ -644,6 +667,7 @@ function Battle:Use(unit, id, target, x, y)
 		if not target or not self:CanTarget(unit, ability, target) then return false end
 		self:Spend(unit, ability)
 		local hit = self:Resolve(unit, target, ability)
+		if hit and ability.puppet and not target.dead then self:Puppet(target) end
 		if hit and ability.jumps then
 			self:Chain(unit, target, ability, function(link) return link.side ~= unit.side and link.visible end, function(link, jump)
 				self:Hurt(link, max(1, self:Roll(ability.damage) - jump))
@@ -654,24 +678,27 @@ function Battle:Use(unit, id, target, x, y)
 		local tile, nodes = self:ChargeTile(unit, ability, target)
 		self:Spend(unit, ability)
 		if ability.leaping then
-			self:Emit({ type = "blink", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = tile.x, ty = tile.y })
-			unit.x, unit.y = tile.x, tile.y
-			self:Separate(unit) -- someone unseen may already be crouching there
-			self:UpdateSight()
-			self:Scorch(unit)
+			self:Leap(unit, tile, ability)
 		else
 			self:Walk(unit, Rules.Path(nodes, tile.x, tile.y))
 		end
 		if not unit.dead and not target.dead
 			and max(abs(unit.x - target.x), abs(unit.y - target.y)) == 1 then
 			self:Resolve(unit, target, ability)
+			if ability.spree then self:Spree(unit, target, ability) end
 		end
 	elseif kind == "aoe" then
 		if not x or not self:CanTargetTile(unit, ability, x, y) then return false end
 		self:Spend(unit, ability)
 		self:Emit({ type = "cast", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = x, ty = y, visible = true })
 		self:Log(unit.name .. " casts " .. ability.name .. ".")
-		self:Explode(x, y, ability.radius, ability.damage, ability.objectDamage, ability.ignite)
+		if ability.seed then self:Seed(unit, ability, x, y)
+		else self:Explode(x, y, ability.radius, ability.damage, ability.objectDamage, ability.ignite) end
+	elseif kind == "summon" then
+		if not x or not self:CanTargetTile(unit, ability, x, y) or self:UnitAt(x, y) then return false end
+		self:Spend(unit, ability)
+		self:Emit({ type = "cast", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = x, ty = y, visible = true })
+		self:Summon(unit, ability.summons, x, y)
 	elseif kind == "trap" then
 		if not x or not self:CanTargetTile(unit, ability, x, y) then return false end
 		self:Spend(unit, ability)
@@ -697,6 +724,14 @@ function Battle:Use(unit, id, target, x, y)
 				self:Chain(unit, target, ability, function(link) return link.side == unit.side and link.hp < link.maxHp and not link.status.mortal end,
 					function(link, jump) self:Heal(unit, link, ability, jump) end)
 			end
+		elseif ability.infuse then
+			target.ap = target.ap + 1
+			self:Emit({ type = "status", unit = target, text = "+1 action", visible = true })
+			self:Log(("%s infuses %s with power."):format(unit.name, target.name), "good")
+		elseif ability.immune then
+			target.status.immune = true
+			self:Emit({ type = "status", unit = target, text = "Protected", visible = true })
+			self:Log(("Nothing can touch %s."):format(target.name), "good")
 		else
 			target.absorb = ability.amount
 			self:Emit({ type = "shield", unit = target, absorb = target.absorb, visible = target.visible })
@@ -706,6 +741,13 @@ function Battle:Use(unit, id, target, x, y)
 		self:Spend(unit, ability)
 		if ability.nova then
 			self:Nova(unit, ability)
+		elseif ability.presence then
+			unit.status.presence = true
+		elseif ability.stealth then
+			unit.status.stealth = ability.stealth
+			for _, enemy in ipairs(self:Living(other(unit.side))) do
+				if enemy.status.taunt == unit.id then enemy.status.taunt = nil end
+			end
 		elseif id == "overwatch" then
 			unit.status.overwatch = true
 		elseif id == "hunker" then
@@ -725,20 +767,121 @@ function Battle:Use(unit, id, target, x, y)
 	else
 		return false
 	end
+	if hidden then unit.status.stealth = nil end
 	self:CheckEnd()
 	return true
 end
 
--- Strikes every visible enemy, or heals every ally, within reach.
+-- A companion joins for the rest of the battle. It grows with whoever called it.
+function Battle:Summon(owner, id, x, y)
+	local pet = self:AddUnit(id, owner.side, x, y)
+	local power, level = owner.perks and owner.perks.pet or 0, owner.level or 1
+	pet.name = owner.name .. "'s " .. pet.def.title:lower()
+	pet.owner, pet.ap, pet.kills = owner.id, 1, 0
+	pet.maxHp = pet.maxHp + level - 1 + power * 2
+	pet.hp, pet.aim, pet.bonus = pet.maxHp, pet.aim + (level - 1) * 2, power + floor((level - 1) / 3)
+	self:Emit({ type = "summon", unit = pet, x = x, y = y })
+	self:Log(pet.name .. " joins the fight.", "good")
+	self:UpdateSight()
+	return pet
+end
+
+-- Every enemy in the area starts to rot.
+function Battle:Seed(unit, ability, x, y)
+	for _, spot in ipairs(self:Area(x, y, ability.radius)) do
+		local target = self:UnitAt(spot.x, spot.y)
+		if target and target.side ~= unit.side then
+			target.status.dot, target.dotDamage, target.dotOwner = ability.dot[1], ability.dot[2], unit.id
+			self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
+			self:Emit({ type = "status", unit = target, text = "Corrupted", visible = target.visible })
+			if target.side == "enemy" and not target.awake then self:WakePod(target.pod, target) end
+		end
+	end
+end
+
+-- On to the next victim, landing beside each.
+function Battle:Spree(unit, first, ability)
+	local used, last = { [first] = true }, first
+	for _ = 1, ability.spree do
+		if unit.dead then return end
+		local target = self:NextLink(last, ability, used, function(link)
+			return link.side ~= unit.side and link.visible and self:LeapTile(unit, { range = 99 }, link) ~= nil
+		end)
+		if not target then return end
+		used[target] = true
+		self:Leap(unit, self:LeapTile(unit, { range = 99 }, target), ability)
+		if not unit.dead and max(abs(unit.x - target.x), abs(unit.y - target.y)) == 1 then self:Resolve(unit, target, ability) end
+		last = target
+	end
+end
+
+-- A controlled mind turns on the nearest friend it can get at.
+function Battle:Puppet(puppet)
+	local ability = self:Ability(puppet, puppet.basic)
+	local friends = {}
+	for _, friend in ipairs(self:Living(puppet.side)) do if friend ~= puppet then friends[#friends + 1] = friend end end
+	table.sort(friends, function(a, b)
+		local da, db = Rules.Distance(puppet.x, puppet.y, a.x, a.y), Rules.Distance(puppet.x, puppet.y, b.x, b.y)
+		if da ~= db then return da < db end
+		return a.id < b.id
+	end)
+	for _, friend in ipairs(friends) do
+		if ability.melee then
+			local function beside(x, y)
+				return max(abs(x - friend.x), abs(y - friend.y)) == 1
+					and abs(Rules.Tile(self.map, x, y).height - Rules.Tile(self.map, friend.x, friend.y).height) <= 1
+			end
+			if not beside(puppet.x, puppet.y) then
+				local nodes, best = self:Reach(puppet, 1), nil
+				for _, node in pairs(nodes) do
+					if node.stop and node.from and beside(node.x, node.y) and (not best or node.cost < best.cost
+						or node.cost == best.cost and Rules.Key(node.x, node.y) < Rules.Key(best.x, best.y)) then best = node end
+				end
+				if best then self:Walk(puppet, Rules.Path(nodes, best.x, best.y), true) end
+			end
+			if puppet.dead then return end
+			if beside(puppet.x, puppet.y) then self:Resolve(puppet, friend, ability) return end
+		elseif Rules.Range(puppet.x, puppet.y, friend.x, friend.y) <= ability.range
+			and Rules.HasLine(self.map, puppet.x, puppet.y, friend.x, friend.y) then
+			self:Resolve(puppet, friend, ability)
+			return
+		end
+	end
+end
+
+-- Strikes every visible enemy, heals every ally, or both, within reach.
+function Battle:InNova(unit, ability, target)
+	if ability.range == 1 then
+		if max(abs(unit.x - target.x), abs(unit.y - target.y)) > 1 then return false end
+	elseif Rules.Range(unit.x, unit.y, target.x, target.y) > ability.range then return false end
+	if target.dead then return false end
+	if target.side == unit.side then
+		return (ability.nova == "ally" or ability.nova == "both") and target.hp < target.maxHp and not target.status.mortal
+	end
+	return ability.nova ~= "ally" and target.visible and self:Sees(unit, target)
+end
+
 function Battle:Nova(unit, ability)
-	self:Log(unit.name .. " calls down " .. ability.name .. ".")
-	for _, target in ipairs(self:Living(ability.nova == "ally" and unit.side or other(unit.side))) do
-		if Rules.Range(unit.x, unit.y, target.x, target.y) <= ability.range and not target.dead then
-			if ability.nova == "ally" then
-				if target.hp < target.maxHp and not target.status.mortal then self:Heal(unit, target, ability) end
-			elseif target.visible and self:Sees(unit, target) then
-				self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
-				self:Hurt(target, self:Roll(ability.damage))
+	self:Log(unit.name .. ": " .. ability.name .. ".")
+	local struck = {}
+	for _, target in ipairs(self.units) do if self:InNova(unit, ability, target) then struck[#struck + 1] = target end end
+	for _, target in ipairs(struck) do
+		if target.side == unit.side then
+			self:Heal(unit, target, ability)
+		elseif not target.dead then
+			self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
+			self.credit = unit
+			self:Hurt(target, self:Roll(ability.damage))
+			if not target.dead and ability.root then
+				target.status.root, target.status.chill = ability.root, ability.chill
+				self:Emit({ type = "status", unit = target, text = "Frozen", visible = target.visible })
+			end
+			if ability.mends then
+				local patient
+				for _, friend in ipairs(self:Living(unit.side)) do
+					if friend.hp < friend.maxHp and not friend.status.mortal and (not patient or friend.hp / friend.maxHp < patient.hp / patient.maxHp) then patient = friend end
+				end
+				if patient then self:Mend(patient, ability.mends) end
 			end
 		end
 	end
@@ -843,7 +986,9 @@ end
 ---------------------------------------------------------------- turns
 function Battle:CheckEnd()
 	if self.over then return true end
-	if #self:Living("player") == 0 then
+	local standing = 0 -- companions can't carry anyone home
+	for _, unit in ipairs(self:Living("player")) do if not unit.owner then standing = standing + 1 end end
+	if standing == 0 then
 		self.over = "defeat"
 	elseif #self:Living("enemy") == 0 then
 		self.over = "victory"
@@ -880,6 +1025,12 @@ function Battle:BeginSide(side)
 		unit.ap = 2
 		unit.acted = nil
 		unit.status.overwatch, unit.status.hunker, unit.status.bulwark, unit.status.evade = nil, nil, nil, nil
+		unit.status.immune, unit.status.presence = nil, nil
+		if unit.status.sleep then
+			unit.status.sleep = unit.status.sleep > 1 and unit.status.sleep - 1 or nil
+			unit.ap = 0
+			self:Emit({ type = "status", unit = unit, text = "Asleep", visible = unit.visible })
+		end
 		if unit.status.stun then
 			unit.status.stun, unit.ap = nil, 0
 			self:Emit({ type = "status", unit = unit, text = "Stunned", visible = unit.visible })
@@ -889,6 +1040,7 @@ function Battle:BeginSide(side)
 			unit.status.dot = unit.status.dot > 1 and unit.status.dot - 1 or nil
 			self.credit = self.units[unit.dotOwner]
 			self:Hurt(unit, unit.dotDamage, { pure = true })
+			if self.credit and self.credit.perks and self.credit.perks.siphon then self:Mend(self.credit, 1) end
 		end
 		if unit.status.hot then
 			unit.status.hot = unit.status.hot > 1 and unit.status.hot - 1 or nil
@@ -905,7 +1057,7 @@ function Battle:EndSide()
 	if self.over then return end
 	for _, unit in ipairs(self:Living(self.side)) do
 		unit.ap = 0
-		for _, name in ipairs({ "chill", "daze", "root", "storm", "mortal" }) do
+		for _, name in ipairs({ "chill", "daze", "root", "storm", "mortal", "stealth" }) do
 			local left = unit.status[name]
 			if left then unit.status[name] = left > 1 and left - 1 or nil end
 		end

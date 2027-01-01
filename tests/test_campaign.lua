@@ -1,6 +1,6 @@
 -- Campaign rules, saving, and whole campaigns played by the scripted player.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Champion", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign

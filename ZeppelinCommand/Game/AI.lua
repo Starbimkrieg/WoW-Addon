@@ -33,7 +33,8 @@ local function danger(battle, unit, x, y, foes)
 end
 
 local function foesOf(battle, unit)
-	local foes = battle:Living("player")
+	local foes = {}
+	for _, foe in ipairs(battle:Living("player")) do if not foe.status.stealth then foes[#foes + 1] = foe end end
 	if unit.status.taunt then
 		for _, foe in ipairs(foes) do
 			if foe.id == unit.status.taunt then return foes, { foe } end
