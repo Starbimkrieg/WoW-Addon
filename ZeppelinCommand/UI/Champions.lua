@@ -140,6 +140,16 @@ function Screens:CreateTalents()
 	panel.text:SetWidth(600)
 	panel.need = HUD.Text(panel, "GameFontHighlightSmall", { 1, 0.6, 0.4 }, "CENTER")
 	panel.need:SetPoint("TOP", 0, -560)
+	panel.progress = HUD.Text(panel, "GameFontHighlightSmall", nil, "CENTER")
+	panel.progress:SetPoint("BOTTOM", 0, 34)
+	panel.legend = HUD.Text(panel, "GameFontHighlightSmall", GREY, "CENTER")
+	panel.legend:SetPoint("BOTTOM", 0, 14)
+	panel.legend:SetText("|cffffd100Gold|r: learned     |cff55ee55Green|r: you can learn it now     Grey: locked")
+	panel.next = HUD.Button(panel, "", 190, function()
+		self.pick, self.hoverTalent = self.campaign:NextToTrain(self.pick) or self.pick, nil
+		self:Refresh()
+	end)
+	panel.next:SetPoint("TOPRIGHT", -162, -10)
 	panel.none = HUD.Text(panel, "GameFontHighlight", GREY, "CENTER")
 	panel.none:SetPoint("CENTER")
 	panel.none:SetWidth(460)
@@ -149,12 +159,21 @@ function Screens:RefreshTalents()
 	local panel, fighter, campaign = self.talentPanel, self.pick, self.campaign
 	local trees = Data.talents[fighter.class]
 	local points = campaign:Points(fighter)
-	panel.title:SetText(trees and ("Talents of %s  (%d %s to spend)"):format(fighter.name, points, points == 1 and "point" or "points") or "Talents of " .. fighter.name)
+	panel.title:SetText(trees and ("%s:  %s%d talent %s to spend|r"):format(fighter.name, points > 0 and "|cff66ff66" or "|cffaaaaaa", points, points == 1 and "point" or "points") or "Talents of " .. fighter.name)
 	panel.none:SetText(trees and "" or ("The %s trees aren't ready yet. The points %s earns are kept for later."):format(
 		Data.fighters[fighter.class].title:lower(), fighter.name))
+	local level = Campaign.LevelFor(fighter.xp)
+	local needed = Campaign.LEVELS[level + 1]
+	panel.progress:SetText(needed and ("Level %d.  Level %d comes in %d more experience: +1 health, +3 aim, 1 talent point."):format(level, level + 1, needed - fighter.xp)
+		or ("Level %d, the highest there is."):format(level))
+	local other = campaign:NextToTrain(fighter)
+	panel.next:SetShown(other ~= nil)
+	panel.next:SetText(other and ("Next: %s (+%d)"):format(other.name, campaign:Points(other)) or "")
 	for t, tree in ipairs(panel.trees) do
 		local def = trees and trees[t]
-		tree.name:SetText(def and def.name or "")
+		local count = 0
+		for _, talent in ipairs(def or {}) do if fighter.talents[talent.id] then count = count + 1 end end
+		tree.name:SetText(def and def.name .. (count > 0 and ("  |cffffffff%d|r"):format(count) or "") or "")
 		for i, node in ipairs(tree.nodes) do
 			local talent = def and def[i]
 			node.talent = talent

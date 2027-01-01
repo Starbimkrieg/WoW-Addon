@@ -107,6 +107,7 @@ end
 -- Between battles. The board is hidden so that it costs nothing.
 function Game:ShowCamp()
 	self.mode, self.battle, self.campaignBattle = "camp", nil, nil
+	Units:Clear()
 	Board.frame:Hide()
 	HUD.root:Hide()
 	GameTooltip:Hide()

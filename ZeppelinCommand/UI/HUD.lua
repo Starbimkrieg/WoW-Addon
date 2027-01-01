@@ -387,7 +387,7 @@ function HUD:ShowResult(battle, report)
 		if report.item then lines[#lines + 1] = "|cff66bbffFound: " .. Data.items[report.item].name .. "|r" end
 		if report.recipe then lines[#lines + 1] = "|cffffd100Recipe learned: " .. ZC.Champion.Recipe[report.recipe].name .. "|r" end
 		for _, entry in ipairs(report.raised) do
-			lines[#lines + 1] = ("|cff88ff88%s reaches level %d|r"):format(entry.name, entry.level)
+			lines[#lines + 1] = ("|cff88ff88%s reaches level %d: +%d talent %s|r"):format(entry.name, entry.level, entry.points, entry.points == 1 and "point" or "points")
 		end
 		for _, entry in ipairs(report.wounded) do
 			lines[#lines + 1] = ("|cffffbb66%s needs %d days to recover|r"):format(entry.name, entry.days)

@@ -34,7 +34,8 @@ function Units:NewScene()
 end
 
 function Units:Init()
-	self.pool, self.views = self.pool or {}, {}
+	-- Bodies still standing from the last battle or the hall stay listed, so that Clear can put them away.
+	self.pool, self.views = self.pool or {}, self.views or {}
 	if self.probe == nil then self.probe = self:NewScene() or false end
 end
 
@@ -101,6 +102,7 @@ end
 
 -- Hands every body and plate back.
 function Units:Clear()
+	self.pool = self.pool or {}
 	for _, view in pairs(self.views or {}) do
 		if view.scene then view.scene:Hide() end
 		if view.own then view.scene, view.actor, view.own = view.own.scene, view.own.actor, nil end
@@ -279,7 +281,7 @@ end
 
 local NOTES = {
 	{ "bound", "|cffffcc33Captive|r" }, { "siphon", "|cffff3322Gathering blood|r" }, { "plague", "|cffff3366Corrupted Blood|r" },
-	{ "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
+	{ "zeal", "|cffffe066Crusader +2|r" }, { "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
 	{ "taunt", "|cffff9933Taunted|r" }, { "stealth", "|cff9999aaHidden|r" }, { "immune", "|cffffff99Protected|r" },
 	{ "sleep", "|cffaaccffAsleep|r" }, { "presence", "|cffcc99ffPresence of Mind|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
 	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" },

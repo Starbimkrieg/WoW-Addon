@@ -78,10 +78,21 @@ assert(b:Use(me, "t_mortal_strike", e1)) eq(e1.hp, 1, "6 and 2 from Sulfuras") e
 assert(not b:CanTarget(b.units[5], Data.abilities.mend, e1), "mortal wound")
 me.hp = 4
 b.side = "player" me.ap, me.cooldowns = 2, {}
-b:Use(me, "heroic_strike", e1) assert(e1.dead) eq(me.hp, 8, "crusader")
-b:EndSide() b:EndSide() eq(me.hp, 9, "blood craze")
+b:Use(me, "heroic_strike", e1) assert(e1.dead) eq(me.hp, 6, "crusader") eq(me.status.zeal, 2)
+b:EndSide() b:EndSide() eq(me.hp, 7, "blood craze")
 me.hp, me.maxHp, me.enraged = 7, 12, nil
 b:Hurt(me, 2) assert(me.enraged)
+
+-- Crusader: 2 health for the kill, then 2 more damage on the next attack that lands, once
+b, me, e1, e2 = field({}, "warrior", { weapon = { key = "sulfuras", upgrade = "crusader" } })
+calm(b)
+e1.x, e1.y, e1.hp, e2.x, e2.y = 3, 3, 1, 3, 4
+me.hp = 4
+b:Use(me, "heroic_strike", e1) assert(e1.dead) eq(me.hp, 6) eq(me.status.zeal, 2)
+b = Battle.Restore(b:Save(), low) me, e2 = b.units[1], b.units[5]
+local function swing() local was = e2.hp me.ap, me.cooldowns, b.side = 2, {}, "player" assert(b:Use(me, "heroic_strike", e2)) return was - e2.hp end
+local strong = swing()
+eq(me.status.zeal, nil, "spent") eq(strong - swing(), 2, "once")
 
 b, me, e1, e2 = field({ "bloodthirst" }, "warrior")
 calm(b)

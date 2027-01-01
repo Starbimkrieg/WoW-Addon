@@ -99,6 +99,25 @@ assert(not smith.gear.trinket and #data.stash == 10)
 Screens.gearPanel.scripts.OnMouseWheel(Screens.gearPanel, -5)
 press(Screens.gearPanel.rows[7].sell)
 assert(data.gold == 515 and #data.stash == 9)
+-- the crew list leads with whoever has talents to choose, and says so
+press(Screens.card.gear)
+local other = data.roster[3]
+local was = other.xp
+other.xp = ZC.Campaign.LEVELS[3]
+Screens:Refresh()
+for i = 1, #data.roster do
+	local row = Screens.list.rows[i]
+	local points = Game.campaign:Points(row.person)
+	assert(row.train.hidden == (points == 0) and row.edge.hidden == (points == 0))
+	assert(i == 1 or points == 0 or Game.campaign:Points(Screens.list.rows[i - 1].person) > 0, "waiting crew first")
+end
+assert(Screens.list.title.text:find("to spend"))
+for _, row in ipairs(Screens.list.rows) do if row.person == other then press(row.train) break end end
+assert(Screens.sub == "talents" and Screens.pick == other and not Screens.talentPanel.next.hidden)
+press(Screens.talentPanel.next)
+assert(Screens.pick == smith and Screens.sub == "talents")
+other.xp = was
+press(Screens.card.talents)
 press(Screens.card.talents)
 local arms = Screens.talentPanel.trees[1].nodes
 press(arms[5]) assert(not smith.talents.mortal_strike, "locked")

@@ -371,7 +371,7 @@ function Screens:RefreshMap()
 			row.name:SetText(fighter.name)
 			row.name:SetTextColor(classColor(fighter.class))
 			row.info:SetText(fighter.recovering > 0 and ("|cffff8866hurt, %dd|r"):format(fighter.recovering)
-				or ("%s  Lv %d  %d hp"):format(Data.fighters[fighter.class].title, level, hp))
+				or (campaign:Points(fighter) > 0 and "|cff66ff66+" .. campaign:Points(fighter) .. "|r  " or "") .. ("%s  Lv %d  %d hp"):format(Data.fighters[fighter.class].title, level, hp))
 			row.back:SetColorTexture(chosen and 0.15 or 0.1, chosen and 0.4 or 0.1, chosen and 0.18 or 0.1, chosen and 0.75 or 0.5)
 			row.mark:SetVertexColor(chosen and 0.4 or 0.25, chosen and 1 or 0.25, chosen and 0.4 or 0.25)
 			row:SetAlpha(fighter.recovering > 0 and 0.5 or 1)
@@ -515,6 +515,16 @@ function Screens:CreateList(root)
 		row.info:SetPoint("RIGHT", -12, 0)
 		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 		row:SetScript("OnClick", function() self.pick = row.person self:Refresh() end)
+		-- Crew with unspent talent points: a green edge, and a button that goes straight to the trees.
+		row.edge = row:CreateTexture(nil, "ARTWORK")
+		row.edge:SetPoint("LEFT")
+		row.edge:SetSize(5, 42)
+		row.edge:SetColorTexture(0.3, 1, 0.3)
+		row.train = HUD.Button(row, "", 132, function()
+			self.pick, self.sub = row.person, nil
+			self:OpenSub("talents")
+		end)
+		row.train:SetPoint("RIGHT", -8, 0)
 		list.rows[i] = row
 	end
 	list.empty = HUD.Text(list, "GameFontHighlight", GREY, "CENTER")
@@ -618,7 +628,16 @@ end
 
 function Screens:People()
 	local data = self.campaign.data
-	if self.page == "roster" then return data.roster end
+	if self.page == "roster" then
+		-- Whoever has talents to choose comes first.
+		local people = {}
+		for _, waiting in ipairs({ true, false }) do
+			for _, fighter in ipairs(data.roster) do
+				if (self.campaign:Points(fighter) > 0) == waiting then people[#people + 1] = fighter end
+			end
+		end
+		return people
+	end
 	if self.page == "memorial" then return data.fallen end
 	local source = (self.hired or #Guild.members == 0) and Data.Mercenaries(data.faction, data.day) or Guild.members
 	local people = {}
@@ -644,7 +663,8 @@ function Screens:RefreshList()
 	list.source:SetText(hired and "Guildies" or "Mercenaries")
 	list.filter:SetShown(recruiting)
 	list.filter:SetText(self.class and Data.fighters[self.class].title .. "s  v" or "All classes  v")
-	list.title:SetText(self.page == "roster" and ("Your crew  (%d / %d)"):format(#people, Campaign.ROSTER_MAX)
+	list.title:SetText(self.page == "roster" and ("Your crew  (%d / %d)%s"):format(#people, Campaign.ROSTER_MAX,
+			self.points > 0 and ("     |cff66ff66%d talent %s to spend|r"):format(self.points, self.points == 1 and "point" or "points") or "")
 		or self.page == "memorial" and ("The fallen  (%d)"):format(#people)
 		or hired and "Mercenaries looking for work today" or ("Your guild  (%d available)"):format(#people))
 
@@ -657,6 +677,22 @@ function Screens:RefreshList()
 		row:SetShown(person ~= nil)
 		row.person = person
 		if person then
+			local crew = self.page == "roster"
+			local points = crew and self.campaign:Points(person) or 0
+			row.edge:SetShown(points > 0)
+			row.train:SetShown(points > 0)
+			row.train:SetText(("Spend %d %s"):format(points, points == 1 and "point" or "points"))
+			row.name:ClearAllPoints()
+			row.middle:ClearAllPoints()
+			row.info:ClearAllPoints()
+			if crew then
+				row.name:SetPoint("TOPLEFT", 14, -6)
+				row.middle:SetPoint("TOPLEFT", 14, -24)
+			else
+				row.name:SetPoint("LEFT", 12, 0)
+				row.middle:SetPoint("LEFT", 230, 0)
+			end
+			row.info:SetPoint("RIGHT", crew and -152 or -12, 0)
 			row.name:SetText(person.name)
 			row.name:SetTextColor(classColor(person.class))
 			row.middle:SetText(describe(person))
@@ -668,6 +704,9 @@ function Screens:RefreshList()
 				row.info:SetText(("Day %d, %s, slain by %s"):format(person.died, person.where, person.killer))
 			else
 				local _, _, level = Campaign.Strength(person)
+				local path = self.campaign:Path(person)
+				row.middle:SetText(describe(person) .. (path ~= "" and "   |cffffd100" .. path .. "|r" or ""))
+				if points > 0 and person ~= self.pick then row.back:SetColorTexture(0.1, 0.24, 0.1, 0.6) end
 				row.info:SetText(("Level %d     %d missions     %d kills     %s"):format(level, person.missions, person.kills,
 					person.recovering > 0 and ("|cffff8866hurt, %d days|r"):format(person.recovering) or "|cff88ff88ready|r"))
 			end
@@ -707,7 +746,7 @@ function Screens:RefreshList()
 			def.armor + (bonus.armor or 0), def.dodge + (bonus.dodge or 0), def.crit + (bonus.crit or 0))
 		if person.xp then
 			local needed = Campaign.LEVELS[level + 1]
-			stats = stats .. ("\nLevel %d     Experience %d%s"):format(level, person.xp, needed and " / " .. needed or "")
+			stats = stats .. ("\nLevel %d     Experience %d%s"):format(level, person.xp, needed and " / " .. needed or "  (highest level)")
 		end
 		card.stats:SetText(stats)
 		local abilities, kit = Champion.Kit(person.class, person)

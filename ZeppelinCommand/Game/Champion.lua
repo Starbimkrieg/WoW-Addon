@@ -81,7 +81,7 @@ Data.recipes = {
 	{ id = "agility", name = "Agility", craft = "Enchanting", icon = "Spell_Holy_BlessingOfAgility", foes = "furbolgs", cost = 80, stats = { crit = 8, dodge = 6 } },
 	{ id = "elemental_stone", name = "Elemental Sharpening Stone", craft = "Blacksmithing", icon = "INV_Stone_02", foes = "furbolgs", once = true, cost = 30, fits = { blade = true, hammer = true }, stats = { damage = 1, crit = 15 } },
 	{ id = "spellpower", name = "Spell Power", craft = "Enchanting", icon = "Spell_Holy_MagicalSentry", foes = "furbolgs", cost = 100, fits = { staff = true }, stats = { damage = 1, heal = 1 } },
-	{ id = "crusader", name = "Crusader", craft = "Enchanting", icon = "Spell_Holy_SealOfMight", foes = "undead", cost = 110, stats = { killheal = 4 } },
+	{ id = "crusader", name = "Crusader", craft = "Enchanting", icon = "Spell_Holy_SealOfMight", foes = "undead", cost = 110, stats = { killheal = 2, zeal = 2 } },
 	{ id = "icy_chill", name = "Icy Chill", craft = "Enchanting", icon = "Spell_Frost_FrostNova", foes = "undead", cost = 80, stats = { icy = 50 } },
 	{ id = "sniper_scope", name = "Sniper Scope", craft = "Engineering", icon = "INV_Misc_Spyglass_03", foes = "undead", cost = 100, fits = { bow = true }, stats = { aim = 5, crit = 12 } },
 	{ id = "demonslaying", name = "Demonslaying", craft = "Enchanting", icon = "Spell_Holy_TurnUndead", foes = "satyrs", cost = 90, stats = { aim = 6, crit = 8 } },
@@ -107,7 +107,7 @@ end
 local WORDS = {
 	{ "damage", "+%d damage" }, { "heal", "+%d healing" }, { "aim", "+%d aim" }, { "crit", "+%d crit" }, { "hp", "+%d health" },
 	{ "armor", "+%d armor" }, { "dodge", "+%d dodge" }, { "move", "+%d movement" }, { "regen", "recover %d health a turn" },
-	{ "burn", "hits burn for 1 damage a turn, twice" }, { "icy", "%d%% of hits chill" }, { "killheal", "a kill heals you for %d" },
+	{ "burn", "hits burn for 1 damage a turn, twice" }, { "icy", "%d%% of hits chill" }, { "killheal", "a kill heals you for %d" }, { "zeal", "after a kill your next attack deals +%d damage" },
 }
 function Champion.Describe(stats)
 	local parts = {}
@@ -181,5 +181,5 @@ function Champion.Enter(unit, fighter)
 	local bonus = Champion.Bonus(unit)
 	for _, key in ipairs({ "armor", "crit", "dodge", "move" }) do unit[key] = unit[key] + (bonus[key] or 0) end
 	unit.perks = {}
-	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "siphon", "shatter", "pet", "thorns" }) do unit.perks[key] = bonus[key] end
+	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "zeal", "siphon", "shatter", "pet", "thorns" }) do unit.perks[key] = bonus[key] end
 end

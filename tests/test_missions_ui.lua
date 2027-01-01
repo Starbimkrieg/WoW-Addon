@@ -47,6 +47,23 @@ for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "
 	SlashCmdList.ZEPPELINCOMMAND("camp")
 end
 assert(scaled > 10)
+-- Nobody from the last battle or the hall is left standing in the next one.
+local plates = {}
+local function strays()
+	local live, count = {}, 0
+	for _, view in pairs(Units.views) do live[view.plate] = true count = count + 1 end
+	for plate in pairs(plates) do assert(live[plate] or plate.hidden, "a health bar stayed behind") end
+	return count
+end
+local add = Units.Add
+function Units:Add(unit) local view = add(self, unit) plates[view.plate] = true return view end
+for round = 1, 3 do
+	SlashCmdList.ZEPPELINCOMMAND("skirmish ogres") settle()
+	assert(strays() == #Game.battle.units)
+	if round == 2 then SlashCmdList.ZEPPELINCOMMAND("camp") MOCK.tick(ZC, 0.5) strays() end
+end
+SlashCmdList.ZEPPELINCOMMAND("camp")
+
 -- the last battle of a campaign, and the screen that follows
 local c = Game.campaign
 c:Track(99)

@@ -158,6 +158,27 @@ function Campaign:Points(fighter)
 	return Campaign.LevelFor(fighter.xp) - 1 - spent
 end
 
+-- How many talents a fighter has in each tree, as "Arms 2, Fury 1".
+function Campaign:Path(fighter)
+	local trees, parts = Data.talents[fighter.class] or {}, {}
+	for t, tree in ipairs(trees) do
+		local count = 0
+		for known in pairs(fighter.talents) do if Champion.Talent[known].tree == t then count = count + 1 end end
+		if count > 0 then parts[#parts + 1] = tree.name .. " " .. count end
+	end
+	return table.concat(parts, ", ")
+end
+
+-- The next one in the roster who has points to spend, after this fighter.
+function Campaign:NextToTrain(fighter)
+	local roster, at = self.data.roster, 0
+	for i, other in ipairs(roster) do if other == fighter then at = i end end
+	for i = 1, #roster do
+		local other = roster[(at + i - 1) % #roster + 1]
+		if other ~= fighter and self:Points(other) > 0 then return other end
+	end
+end
+
 function Campaign:CanLearn(fighter, id)
 	local talent = Champion.Talent[id]
 	if not talent or talent.class ~= fighter.class then return false, "Not for this class" end
@@ -475,7 +496,7 @@ function Campaign:Finish(battle)
 				local before = Campaign.LevelFor(fighter.xp)
 				fighter.xp = fighter.xp + (won and 3 or 1) + (unit.kills or 0) * 2
 				local after = Campaign.LevelFor(fighter.xp)
-				if after > before then report.raised[#report.raised + 1] = { name = fighter.name, level = after } end
+				if after > before then report.raised[#report.raised + 1] = { name = fighter.name, level = after, points = after - before } end
 				if unit.hp < unit.maxHp then
 					fighter.recovering = ceil((unit.maxHp - unit.hp) / unit.maxHp * self:Healing())
 					report.wounded[#report.wounded + 1] = { name = fighter.name, days = fighter.recovering }

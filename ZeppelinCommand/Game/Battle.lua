@@ -25,6 +25,7 @@ function Battle.New(options)
 	self.events, self.units, self.traps = {}, {}, {}
 	self.side, self.round = "player", 1
 	self.podAwake = {}
+	self.uses = 0
 	self.stats = { damage = 0, kills = 0, shots = 0, hits = 0 }
 	self.mapKey = options.map or "ruins"
 	self.biome = options.biome or "jungle"
@@ -98,7 +99,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -126,6 +127,7 @@ end
 function Battle.Restore(saved, random)
 	local self = setmetatable({}, Battle)
 	for key, value in pairs(saved) do self[key] = value end
+	self.uses = self.uses or 0
 	self.tiles = nil
 	self.random, self.events = random or math.random, {}
 	self.source = Data.maps[self.mapKey]
@@ -569,6 +571,10 @@ function Battle:Hurt(target, amount, info)
 			killer.kills = (killer.kills or 0) + 1
 			target.killer = killer.name
 			if killer.perks and killer.perks.killheal and not killer.dead then self:Mend(killer, killer.perks.killheal) end
+			if killer.perks and killer.perks.zeal and not killer.dead then
+				killer.status.zeal, killer.zealUse = killer.perks.zeal, self.uses
+				self:Emit({ type = "status", unit = killer, text = "Crusader!", visible = killer.visible })
+			end
 		end
 		if target.side == "enemy" then self.stats.kills = self.stats.kills + 1 end
 		self:Emit({ type = "death", unit = target, x = target.x, y = target.y, visible = target.visible })
@@ -683,7 +689,7 @@ function Battle:Resolve(attacker, target, ability, reaction)
 	})
 	local verb = reaction and " (reaction)" or ""
 	if hit then
-		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0) + (target.status.storm and 2 or 0)
+		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0) + self:Zeal(attacker) + (target.status.storm and 2 or 0)
 			+ (attacker.perks and attacker.perks.shatter and (target.status.chill or target.status.root) and 2 or 0)
 		if ability.execute and target.hp <= target.maxHp / 2 then amount = amount * 2 end
 		if crit then amount = floor(amount * 1.5 + 0.5) end
@@ -772,6 +778,14 @@ function Battle:ChipCover(target, sx, sy)
 	if bestX then self:DamageObject(bestX, bestY, 2) end
 end
 
+-- Crusader: extra damage for the first attack that lands after a kill. Not for the one that made the kill.
+function Battle:Zeal(unit)
+	local zeal = unit.status.zeal
+	if not zeal or unit.zealUse == self.uses then return 0 end
+	unit.status.zeal = nil
+	return zeal
+end
+
 function Battle:Spend(unit, ability)
 	unit.ap = unit.ap - ability.cost
 	if ability.ends then
@@ -786,6 +800,7 @@ function Battle:Use(unit, id, target, x, y)
 	if not self:Usable(unit, id) then return false end
 	local kind = ability.kind
 	self.credit = unit
+	self.uses = self.uses + 1 -- tells one attack from the next
 	local hidden = unit.status.stealth and (kind == "attack" or kind == "charge" or kind == "aoe" or ability.nova == "enemy" or ability.nova == "both")
 
 	if kind == "attack" and not target and x then
@@ -824,7 +839,10 @@ function Battle:Use(unit, id, target, x, y)
 		self:Emit({ type = "cast", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = x, ty = y, visible = true })
 		self:Log(unit.name .. " casts " .. ability.name .. ".")
 		if ability.seed then self:Seed(unit, ability, x, y)
-		else self:Explode(x, y, ability.radius, ability.damage, ability.objectDamage, ability.ignite) end
+		else
+			local zeal = self:Zeal(unit)
+			self:Explode(x, y, ability.radius, { ability.damage[1] + zeal, ability.damage[2] + zeal }, ability.objectDamage, ability.ignite)
+		end
 	elseif kind == "summon" then
 		if not x or not self:CanTargetTile(unit, ability, x, y) or self:UnitAt(x, y) then return false end
 		self:Spend(unit, ability)
@@ -1000,13 +1018,15 @@ function Battle:Nova(unit, ability)
 	self:Log(unit.name .. ": " .. ability.name .. ".")
 	local struck = {}
 	for _, target in ipairs(self.units) do if self:InNova(unit, ability, target) then struck[#struck + 1] = target end end
+	local zeal
 	for _, target in ipairs(struck) do
 		if target.side == unit.side then
 			self:Heal(unit, target, ability)
 		elseif not target.dead then
 			self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
 			self.credit = unit
-			self:Hurt(target, self:Roll(ability.damage))
+			zeal = zeal or self:Zeal(unit)
+			self:Hurt(target, self:Roll(ability.damage) + zeal)
 			if not target.dead and ability.daze then
 				target.status.daze = ability.daze
 				self:Emit({ type = "status", unit = target, text = "Dazed", visible = target.visible })
