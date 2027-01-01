@@ -52,6 +52,8 @@ function HUD:Create(window, game)
 	self.turn:SetPoint("TOP", 0, -10)
 	self.hint = text(root, "GameFontHighlightSmall", nil, "CENTER")
 	self.hint:SetPoint("TOP", self.turn, "BOTTOM", 0, -4)
+	self.support = text(root, "GameFontHighlightSmall", { 0.6, 0.85, 1 }, "RIGHT")
+	self.support:SetPoint("TOPRIGHT", -12, -42)
 
 	self:CreateSquad(root)
 	self:CreateActions(root)
@@ -80,7 +82,7 @@ end
 ---------------------------------------------------------------- squad list
 function HUD:CreateSquad(root)
 	self.squad = {}
-	for i = 1, 8 do -- four fighters and their companions
+	for i = 1, 10 do -- five fighters and their companions
 		local row = panel(root, 176, 42)
 		row:SetPoint("TOPLEFT", 10, -10 - (i - 1) * 45)
 		row.name = text(row, "GameFontNormalSmall")
@@ -105,6 +107,16 @@ function HUD:CreateSquad(root)
 		row:SetScript("OnMouseUp", function() if row.unit then self.game:Select(row.unit) end end)
 		self.squad[i] = row
 	end
+end
+
+-- What the squad brought from the guild hall.
+function HUD:SetSupport(battle)
+	local lines = {}
+	for _, totem in ipairs(Data.totems) do if totem.id == battle.totem then lines[1] = totem.name .. ": " .. totem.text end end
+	local blessing = battle.blessing and Data.blessings[battle.blessing]
+	if blessing then lines[#lines + 1] = blessing.name .. ": " .. blessing.text end
+	for _, unit in ipairs(battle.units) do if unit.soulstone then lines[#lines + 1] = unit.name .. " carries a Soulstone." end end
+	self.support:SetText(table.concat(lines, "\n"))
 end
 
 function HUD:UpdateSquad(battle, selected)

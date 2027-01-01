@@ -13,7 +13,6 @@ Campaign.START_GOLD = 300
 Campaign.HIRE_COST = 50
 Campaign.ROSTER_MAX = 12
 Campaign.SQUAD_MAX = 4
-Campaign.DAILY_GOLD = 8
 Campaign.DREAD_MAX = 100
 Campaign.THREATS_MAX = 4
 Campaign.LEVELS = { 0, 5, 12, 21, 32, 46, 62, 80 } -- experience needed for levels 1 to 8
@@ -25,7 +24,7 @@ function Campaign.New(options)
 		version = Campaign.VERSION, faction = options.faction == "Horde" and "Horde" or "Alliance",
 		day = 1, gold = Campaign.START_GOLD, dread = 0, nextId = 1, nextThreat = 2,
 		roster = {}, fallen = {}, threats = {}, news = {},
-		stash = {}, recipes = {}, nextItem = 1,
+		stash = {}, recipes = {}, nextItem = 1, hall = {},
 		tally = { won = 0, lost = 0, ignored = 0, kills = 0 },
 	}
 	if options.player then self:Enlist(options.player, true) end
@@ -39,6 +38,7 @@ function Campaign.Load(data, random)
 	if type(data) ~= "table" or data.version ~= Campaign.VERSION then return nil end
 	-- Campaigns begun before 0.3 have no gear yet.
 	data.stash, data.recipes, data.nextItem = data.stash or {}, data.recipes or {}, data.nextItem or 1
+	data.hall = data.hall or {} -- nor a hall before 0.5
 	for _, fighter in ipairs(data.roster) do fighter.talents, fighter.gear = fighter.talents or {}, fighter.gear or {} end
 	return setmetatable({ data = data, random = random or math.random }, Campaign)
 end
@@ -101,6 +101,7 @@ function Campaign:Hire(recruit)
 	if not self:CanHire(recruit) then return nil end
 	self.data.gold = self.data.gold - Campaign.HIRE_COST
 	local fighter = self:Enlist(recruit)
+	fighter.xp = self:Training()
 	self:News(fighter.name .. " signs on as a " .. Data.fighters[fighter.class].title:lower() .. ".", "good")
 	return fighter
 end
@@ -194,22 +195,22 @@ function Campaign:CanCraft(recipe, item)
 	if not self:Knows(recipe) then return false, "Recipe not found yet" end
 	if not Champion.Fits(recipe, item) then return false, "Doesn't fit this weapon" end
 	if (recipe.once and item.coating or not recipe.once and item.upgrade) == recipe.id then return false, "Already on it" end
-	if self.data.gold < recipe.cost then return false, "Not enough gold" end
+	if self.data.gold < self:Price(recipe) then return false, "Not enough gold" end
 	return true
 end
 
 -- A new upgrade replaces the old one; a one-mission coating sits beside it.
 function Campaign:Craft(recipe, item)
 	if not self:CanCraft(recipe, item) then return false end
-	self.data.gold = self.data.gold - recipe.cost
+	self.data.gold = self.data.gold - self:Price(recipe)
 	item[recipe.once and "coating" or "upgrade"] = recipe.id
 	return true
 end
 
 -- What a won mission turns up: gear someone in the crew can use, and perhaps a recipe.
 function Campaign:Loot(threat, report)
-	if self.random(100) <= Champion.LOOT_CHANCE[threat.danger] then
-		local roll, tier = self.random(100), 1
+	if self.random(100) <= Champion.LOOT_CHANCE[threat.danger] + self:Fortune() then
+		local roll, tier = min(100, self.random(100) + self:Fortune()), 1
 		for i, chance in ipairs(Champion.LOOT[threat.danger]) do
 			if roll <= chance then tier = i break end
 			roll = roll - chance
@@ -268,7 +269,7 @@ function Campaign:SpawnThreat()
 	local threat = {
 		id = data.nextId, zone = index, title = zone.titles[self.random(#zone.titles)],
 		danger = danger, map = maps[self.random(#maps)], travel = distance < 0.25 and 1 or distance < 0.5 and 2 or 3,
-		days = self.random(6, 9), gold = 40 + danger * 25 + self.random(0, 4) * 5,
+		days = self.random(6, 9) + 2 * self:Level("scrying"), gold = 40 + danger * 25 + self.random(0, 4) * 5,
 	}
 	data.nextId = data.nextId + 1
 	table.insert(data.threats, threat)
@@ -278,7 +279,7 @@ end
 
 -- danger 1..5 to enemy count and level.
 function Campaign.Force(danger)
-	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 3, 5, 6 })[danger]
+	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 4, 5, 7 })[danger]
 end
 
 function Campaign.DreadFor(danger) return 8 + danger * 3 end
@@ -289,7 +290,8 @@ function Campaign:Advance(days, locked)
 	for _ = 1, days do
 		if data.over then return end
 		data.day = data.day + 1
-		data.gold = data.gold + Campaign.DAILY_GOLD
+		data.gold = data.gold + self:Income()
+		if (data.soulWait or 0) > 0 then data.soulWait = data.soulWait - 1 end
 		for _, fighter in ipairs(data.roster) do
 			if fighter.recovering > 0 then
 				fighter.recovering = fighter.recovering - 1
@@ -337,7 +339,7 @@ function Campaign:CanLaunch(threatId, squad)
 	if data.over or data.mission then return false, "Not now" end
 	if not self:Threat(threatId) then return false, "That threat has passed" end
 	if #squad == 0 then return false, "Choose a squad" end
-	if #squad > Campaign.SQUAD_MAX then return false, "The zeppelin seats four" end
+	if #squad > self:Seats() then return false, "No seats left" end
 	local seen = {}
 	for _, id in ipairs(squad) do
 		local fighter = self:Fighter(id)
@@ -352,15 +354,16 @@ function Campaign:Launch(threatId, squad, look)
 	if not self:CanLaunch(threatId, squad) then return nil end
 	local data = self.data
 	local threat = self:Threat(threatId)
-	self:Advance(threat.travel, threatId)
+	self:Advance(self:Travel(threat), threatId)
 	if data.over then return nil end
 	data.mission = { threat = threatId, squad = squad }
-	local fighters = {}
+	local fighters, support = {}, self:Support(squad)
+	local party = support.stats
 	for i, id in ipairs(squad) do
 		local fighter = self:Fighter(id)
 		local hp, aim, level = Campaign.Strength(fighter)
 		fighters[i] = { id = id, class = fighter.class, name = fighter.name, isPlayer = fighter.isPlayer,
-			maxHp = hp, aim = aim, level = level, display = look and look(fighter) or 0, talents = {}, gear = {} }
+			maxHp = hp + (party.hp or 0), aim = aim + (party.aim or 0), party = party, soulstone = support.soulstone == id or nil, level = level, display = look and look(fighter) or 0, talents = {}, gear = {} }
 		for id in pairs(fighter.talents) do fighters[i].talents[id] = true end
 		for slot, item in pairs(fighter.gear) do
 			fighters[i].gear[slot] = { key = item.key, upgrade = item.upgrade, coating = item.coating }
@@ -370,7 +373,7 @@ function Campaign:Launch(threatId, squad, look)
 	local zone = Data.zones[threat.zone]
 	local enemies, level = Campaign.Force(threat.danger)
 	return Battle.New({
-		squad = fighters, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
+		squad = fighters, support = support, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
 		enemies = enemies, level = level, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
 	})
 end
@@ -393,6 +396,7 @@ function Campaign:Finish(battle)
 			fighter.kills = fighter.kills + (unit.kills or 0)
 			data.tally.kills = data.tally.kills + (unit.kills or 0)
 			fighter.missions = fighter.missions + 1
+			if unit.soulUsed then data.soulWait, data.soulstone = Campaign.SOUL_DAYS, nil end
 			if unit.dead then
 				for i, other in ipairs(data.roster) do if other == fighter then table.remove(data.roster, i) break end end
 				fighter.died, fighter.where, fighter.killer = data.day, zone, unit.killer or "the flames"
@@ -408,7 +412,7 @@ function Campaign:Finish(battle)
 				local after = Campaign.LevelFor(fighter.xp)
 				if after > before then report.raised[#report.raised + 1] = { name = fighter.name, level = after } end
 				if unit.hp < unit.maxHp then
-					fighter.recovering = ceil((unit.maxHp - unit.hp) / unit.maxHp * 7)
+					fighter.recovering = ceil((unit.maxHp - unit.hp) / unit.maxHp * self:Healing())
 					report.wounded[#report.wounded + 1] = { name = fighter.name, days = fighter.recovering }
 				end
 			end

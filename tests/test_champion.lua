@@ -1,6 +1,6 @@
 -- Talents and weapon effects, one by one on a plain map.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign", "Hall" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Champion, Rules = ZC.Data, ZC.Battle, ZC.Champion, ZC.Rules

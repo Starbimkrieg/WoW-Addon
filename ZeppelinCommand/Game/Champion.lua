@@ -122,6 +122,7 @@ function Champion.Bonus(who)
 		if item.upgrade and Champion.Recipe[item.upgrade] then add(Champion.Recipe[item.upgrade].stats) end
 		if item.coating and Champion.Recipe[item.coating] then add(Champion.Recipe[item.coating].stats) end
 	end
+	add(who.party) -- the totem and blessing of this mission
 	return total
 end
 
@@ -154,6 +155,7 @@ function Champion.Kit(class, who)
 		if low then
 			local healing = copy.kind == "heal" or copy.nova == "ally"
 			local extra = (healing and bonus.heal or (copy.kind == "attack" or copy.kind == "charge") and bonus.damage) or 0
+			if not healing then extra = extra + (bonus.fire or 0) end
 			copy.damage = { low + extra, high + extra }
 		end
 		if copy.cooldown and copy.cooldown <= 0 then copy.cooldown = nil end
@@ -169,9 +171,10 @@ end
 
 function Champion.Enter(unit, fighter)
 	unit.talents, unit.gear, unit.level = fighter.talents, fighter.gear, fighter.level or 1
+	unit.party, unit.soulstone = fighter.party, fighter.soulstone
 	Champion.Equip(unit)
 	local bonus = Champion.Bonus(unit)
 	for _, key in ipairs({ "armor", "crit", "dodge", "move" }) do unit[key] = unit[key] + (bonus[key] or 0) end
 	unit.perks = {}
-	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "siphon", "shatter", "pet" }) do unit.perks[key] = bonus[key] end
+	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "siphon", "shatter", "pet", "thorns", "healthstone" }) do unit.perks[key] = bonus[key] end
 end

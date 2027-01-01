@@ -13,11 +13,25 @@ local BOXES = {
 	crate  = { side = "crate", top = "crate", height = 1.0, inset = 0.14 },
 	rubble = { side = "cliff", top = "stone", height = 0.8, inset = 0.03 },
 	ruin   = { side = "ruin", top = "stone", height = 2.1, inset = 0.02, tall = true },
+	-- The guild hall. hang: a sprite in front of the box.
+	wall   = { side = "timber", top = "timber", height = 2.7, inset = 0 },
+	banner_horde = { side = "timber", top = "timber", height = 2.7, inset = 0, hang = "banner_horde" },
+	banner_alliance = { side = "timber", top = "timber", height = 2.7, inset = 0, hang = "banner_alliance" },
+	bed    = { side = "timber", top = "bed", height = 0.45, inset = 0.06 },
+	wartable = { side = "timber", top = "wartable", height = 0.85, inset = 0.02 },
 }
 local SPRITES = {
 	keg  = { texture = "keg", width = 1.35, height = 1.35 },
 	palm = { texture = "palm", width = 4.0, height = 4.0, tall = true },
 	pine = { texture = "pine", width = 3.3, height = 4.3, tall = true },
+	banner_horde = { texture = "banner_horde", width = 2, height = 2 },
+	banner_alliance = { texture = "banner_alliance", width = 2, height = 2 },
+	chest = { texture = "chest", width = 1.5, height = 1.5 },
+	anvil = { texture = "anvil", width = 1.5, height = 1.5 },
+	totem = { texture = "totem", width = 2, height = 2 },
+	soulwell = { texture = "soulwell", width = 2, height = 2 },
+	orb = { texture = "orb", width = 1.7, height = 1.7 },
+	barrel = { texture = "barrel", width = 1.5, height = 1.5 },
 	deadtree = { texture = "deadtree", width = 3.6, height = 4.0, tall = true },
 }
 
@@ -103,7 +117,8 @@ function Board:Load(battle)
 			cell.x, cell.y, cell.height = x, y, tile.height
 			cell.object = tile.object and tile.object.kind
 			cell.fire = tile.fire ~= nil
-			cell.spin = (x * 7 + y * 13 + x * y) % 4
+			cell.spin = tile.ground == "planks" and 0 or (x * 7 + y * 13 + x * y) % 4
+			cell.tint = tile.tint
 			cell.ground = tile.ground
 			cell.top:SetTexture(MEDIA .. (tile.ground == "grass" and self.biome.grass or tile.ground))
 			local shade = 0.84 + tile.height * 0.08
@@ -141,7 +156,8 @@ end
 
 function Board:LayoutObject(cell)
 	local x, y, h = cell.x, cell.y, cell.height
-	local box, sprite = BOXES[cell.object], SPRITES[cell.object == "tree" and self.biome.tree or cell.object]
+	local box = BOXES[cell.object]
+	local sprite = SPRITES[box and box.hang or cell.object == "tree" and self.biome.tree or not box and cell.object]
 	cell.boxA:SetShown(box ~= nil)
 	cell.boxB:SetShown(box ~= nil)
 	cell.boxTop:SetShown(box ~= nil)
@@ -159,8 +175,11 @@ function Board:LayoutObject(cell)
 		cell.boxTop:SetTexture(MEDIA .. box.top)
 		setQuad(self.frame, cell.boxTop, point(x - s, y + s, h, box.height), point(x - s, y - s, h, box.height),
 			point(x + s, y + s, h, box.height), point(x + s, y - s, h, box.height))
-	elseif sprite then
+	end
+	if sprite then
+		local tint = cell.tint or { 1, 1, 1 }
 		cell.sprite:SetTexture(MEDIA .. sprite.texture)
+		cell.sprite:SetVertexColor(tint[1], tint[2], tint[3])
 		self:Stand(cell.sprite, x, y, h, sprite.width, sprite.height, 0.06)
 	end
 	cell.tall = (box or sprite) and (box or sprite).tall

@@ -1,6 +1,6 @@
 -- Campaign rules, saving, and whole campaigns played by the scripted player.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Trees", "Champion", "Battle", "AI", "Campaign", "Hall" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign
@@ -90,7 +90,7 @@ eq(Campaign.Load({ version = 99 }), nil)
 -- whole campaigns
 local classes = { "warrior", "hunter", "mage", "priest", "paladin", "rogue", "shaman", "warlock", "druid" }
 local days, won, lost, dead, lasted = 0, 0, 0, 0, 0
-local games, learned, capstones, crafted = 16, 0, 0, 0
+local games, learned, capstones, crafted, built = 16, 0, 0, 0, 0
 for seed = 1, games do
 	math.randomseed(seed)
 	local g = Campaign.New({ faction = "Alliance", player = { name = "Me", class = classes[seed % 9 + 1] } })
@@ -122,13 +122,18 @@ for seed = 1, games do
 			local recipe = Data.recipes[math.random(#Data.recipes)]
 			for _, entry in ipairs(g:Weapons(recipe)) do if g:Craft(recipe, entry.item) then crafted = crafted + 1 break end end
 		end
+		local plan = Data.hall[math.random(#Data.hall)]
+		if (g:NextLevel(plan.id) or 9999) + 100 <= g.data.gold then assert(g:Build(plan.id)) built = built + 1 end
 		local ready = g:Ready()
 		table.sort(ready, function(a, b) if a.xp ~= b.xp then return a.xp > b.xp end return a.id < b.id end)
 		local best
 		for _, t in ipairs(g.data.threats) do if not best or t.danger < best.danger then best = t end end
 		if best and (#ready >= 4 or (#ready >= 3 and best.days <= 1)) then
 			local squad = {}
-			for i = 1, math.min(4, #ready) do squad[i] = ready[i].id end
+			for i = 1, math.min(g:Seats(), #ready) do squad[i] = ready[i].id end
+			local totems = g:Totems()
+			g.data.totem = #totems > 0 and totems[math.random(#totems)].id or nil
+			g.data.soulstone, g.data.blessing = squad[1], g:Fighter(squad[math.random(#squad)]).class
 			local battle = g:Launch(best.id, squad)
 			if battle then
 				run(battle)
@@ -147,7 +152,7 @@ end
 print(("      campaigns: %.0f days, %.1f won, %.1f lost, %.1f fallen each; %d/%d alive at day 60"):format(
 	days / games, won / games, lost / games, dead / games, lasted, games))
 
-print(("      per campaign: %.1f talents, %.1f capstones, %.1f crafts"):format(learned / games, capstones / games, crafted / games))
+print(("      per campaign: %.1f talents, %.1f capstones, %.1f crafts, %.1f hall upgrades"):format(learned / games, capstones / games, crafted / games, built / games))
 
 -- gear through a mission: coatings are spent, the dead's gear comes home only after a win
 for _, result in ipairs({ "victory", "defeat" }) do

@@ -33,6 +33,7 @@ function Screens:Create(window, game)
 	local back = root:CreateTexture(nil, "BACKGROUND")
 	back:SetTexture(ZC.MEDIA .. "backdrop")
 	back:SetAllPoints()
+	self.back = back
 
 	self.day = HUD.Text(root, "GameFontNormalLarge", GOLD)
 	self.day:SetPoint("TOPLEFT", 16, -14)
@@ -44,6 +45,7 @@ function Screens:Create(window, game)
 	dread:SetMinMaxValues(0, Campaign.DREAD_MAX)
 	dread:SetSize(200, 16)
 	dread:SetPoint("TOPLEFT", 260, -15)
+	dread:SetFrameLevel(root:GetFrameLevel() + 10)
 	dread.back = dread:CreateTexture(nil, "BACKGROUND")
 	dread.back:SetColorTexture(0, 0, 0, 0.7)
 	dread.back:SetAllPoints()
@@ -61,22 +63,25 @@ function Screens:Create(window, game)
 
 	self.tabs, self.pages = {}, {}
 	local x = -16
-	for _, entry in ipairs({ { "memorial", "Memorial" }, { "workshop", "Workshop" }, { "recruit", "Recruit" }, { "roster", "Roster" }, { "map", "World Map" } }) do
-		local tab = HUD.Button(root, entry[2], 100, function() self:Open(entry[1]) end)
+	for _, entry in ipairs({ { "recruit", "Recruit" }, { "map", "World Map" }, { "hall", "Guild Hall" } }) do
+		local tab = HUD.Button(root, entry[2], 124, function() self:Open(entry[1]) end)
 		tab:SetPoint("TOPRIGHT", x, -10)
-		x = x - 104
+		tab:SetFrameLevel(root:GetFrameLevel() + 10) -- the hall fills the whole page beneath
+		x = x - 128
 		self.tabs[entry[1]] = tab
 	end
 
 	self:CreateMap(root)
 	self:CreateList(root)
 	self:CreateChampions(root)
+	self:CreateHall(root)
 	self:CreateOver(root)
 	root:Hide()
 end
 
 function Screens:Open(page, pick, sub)
 	if self.flight then return end
+	if page ~= "hall" then self:LeaveHall() end
 	self.page, self.offset, self.pick, self.sub, self.subOffset = page, 0, pick, sub, 0
 	self.classes:Hide()
 	self.armed = nil
@@ -90,10 +95,13 @@ function Screens:Show()
 	self.root:Show()
 	self.squad = {}
 	self.threat = nil
-	self:Open("map")
+	self:Open("hall")
 end
 
-function Screens:Hide() self.root:Hide() end
+function Screens:Hide()
+	self:LeaveHall()
+	self.root:Hide()
+end
 
 function Screens:Refresh()
 	local data = self.campaign.data
@@ -103,12 +111,14 @@ function Screens:Refresh()
 	self.dread.label:SetText("Dread " .. data.dread .. " / " .. Campaign.DREAD_MAX)
 	for page, tab in pairs(self.tabs) do tab:SetEnabled(page ~= self.page and not self.flight) end
 	self.mapPage:SetShown(self.page == "map")
-	self.listPage:SetShown(self.page ~= "map" and self.page ~= "workshop")
+	self.hallPage:SetShown(self.page == "hall")
+	self.listPage:SetShown(self.page ~= "map" and self.page ~= "workshop" and self.page ~= "hall")
 	self.workPage:SetShown(self.page == "workshop")
 	local points = 0
 	for _, fighter in ipairs(data.roster) do points = points + self.campaign:Points(fighter) end
-	self.tabs.roster:SetText(points > 0 and ("Roster (+%d)"):format(points) or "Roster")
-	if self.page == "map" then self:RefreshMap() elseif self.page == "workshop" then self:RefreshWorkshop() else self:RefreshList() end
+	self.tabs.hall:SetText(points > 0 and ("Guild Hall (+%d)"):format(points) or "Guild Hall")
+	self.points = points
+	if self.page == "hall" then self:RefreshHall() elseif self.page == "map" then self:RefreshMap() elseif self.page == "workshop" then self:RefreshWorkshop() else self:RefreshList() end
 	self.over:SetShown(data.over ~= nil)
 	if data.over then self:RefreshOver() end
 end
@@ -159,8 +169,8 @@ function Screens:CreateMap(root)
 	side.rows = {}
 	for i = 1, Campaign.ROSTER_MAX do
 		local row = CreateFrame("Button", nil, side)
-		row:SetSize(276, 29)
-		row:SetPoint("TOPLEFT", 12, -174 - (i - 1) * 31)
+		row:SetSize(276, 25)
+		row:SetPoint("TOPLEFT", 12, -174 - (i - 1) * 27)
 		row.back = row:CreateTexture(nil, "BACKGROUND")
 		row.back:SetAllPoints()
 		row.name = HUD.Text(row, "GameFontNormalSmall")
@@ -187,6 +197,7 @@ function Screens:CreateMap(root)
 	side.why = HUD.Text(side, "GameFontHighlightSmall", { 1, 0.6, 0.4 })
 	side.why:SetPoint("BOTTOMLEFT", 14, 52)
 	self.side = side
+	self:CreateChoices(side)
 end
 
 -- The client's own map of Azeroth, or parchment if it has none to offer.
@@ -299,7 +310,7 @@ function Screens:RefreshMap()
 		side.zone:SetText(zone.zone)
 		side.facts:SetText(("Foes: about %d %s %s\nDanger: %s\nReward: %d gold\nFlight: %d %s\nIf ignored for %d more %s: Dread +%d\n%s"):format(
 			enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural, DANGER_NAMES[threat.danger], threat.gold,
-			threat.travel, threat.travel == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger),
+			campaign:Travel(threat), campaign:Travel(threat) == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger),
 			#lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here"))
 	else
 		side.title:SetText("All quiet")
@@ -312,7 +323,7 @@ function Screens:RefreshMap()
 		local fighter = campaign:Fighter(self.squad[i])
 		if not fighter or fighter.recovering > 0 then table.remove(self.squad, i) end
 	end
-	side.squadTitle:SetText(("Squad %d / %d   (click to choose, right-click for gear)"):format(#self.squad, Campaign.SQUAD_MAX))
+	side.squadTitle:SetText(("Squad %d / %d   (click to choose, right-click for gear)"):format(#self.squad, campaign:Seats()))
 	for i, row in ipairs(side.rows) do
 		local fighter = data.roster[i]
 		row:SetShown(fighter ~= nil)
@@ -329,6 +340,7 @@ function Screens:RefreshMap()
 			row:SetAlpha(fighter.recovering > 0 and 0.5 or 1)
 		end
 	end
+	self:RefreshChoices()
 	local able, why = campaign:CanLaunch(self.threat, self.squad)
 	side.launch:SetEnabled(able and not self.flight)
 	side.wait:SetEnabled(not self.flight and not data.over)
@@ -345,7 +357,7 @@ function Screens:ToggleSquad(fighter)
 	local index = self:InSquad(fighter.id)
 	if index then
 		table.remove(self.squad, index)
-	elseif fighter.recovering <= 0 and #self.squad < Campaign.SQUAD_MAX then
+	elseif fighter.recovering <= 0 and #self.squad < self.campaign:Seats() then
 		self.squad[#self.squad + 1] = fighter.id
 	end
 	self:Refresh()
@@ -363,7 +375,7 @@ function Screens:Launch()
 	local threat = self.campaign:Threat(self.threat)
 	local fx, fy = self:Where(Data.home[self.campaign.data.faction])
 	local tx, ty = self:Where(Data.zones[threat.zone])
-	self.flight = { time = 0, length = 1.2 + threat.travel * 0.5, fx = fx, fy = fy, tx = tx, ty = ty, threat = threat.id }
+	self.flight = { time = 0, length = 1.2 + self.campaign:Travel(threat) * 0.5, fx = fx, fy = fy, tx = tx, ty = ty, threat = threat.id }
 	self:Refresh()
 end
 
@@ -381,6 +393,7 @@ function Screens:Update(elapsed)
 			self.game:Deploy(flight.threat, self.squad)
 		end
 	end
+	if self.page == "hall" then self:UpdateHall(elapsed) return end
 	if self.preview and self.preview.waiting and self.page ~= "map" then self:CheckPreview(elapsed) end
 end
 

@@ -6,6 +6,7 @@ ZC.Units = Units
 
 -- AnimationData IDs.
 Units.ANIM = {
+	sleep = 100, sit = 97, talk = 60, laugh = 70, flex = 82, point = 84,
 	stand = 0, death = 1, run = 5, dead = 6, wound = 9, unarmed = 16, melee = 17, bow = 46,
 	cast = 53, omni = 54, roar = 55, cheer = 68,
 }
@@ -86,7 +87,7 @@ function Units:Add(unit)
 	view.x, view.y, view.height = unit.x, unit.y, self.map.tiles[unit.x][unit.y].height
 	view.hp, view.absorb, view.dead = unit.hp, unit.absorb, unit.dead or false
 	view.visible = unit.visible and not view.dead
-	view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
+	view.rest, view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
 	view.yaw = unit.side == "player" and pi / 4 or -3 * pi / 4
 	view.alpha, view.loaded, view.age = 1, false, 0
 	view.sight, view.serial = nil, nil
@@ -95,8 +96,8 @@ function Units:Add(unit)
 	return view
 end
 
-function Units:Load(battle)
-	self.map = battle.map
+-- Hands every body and plate back.
+function Units:Clear()
 	for _, view in pairs(self.views or {}) do
 		if view.scene then view.scene:Hide() end
 		if view.own then view.scene, view.actor, view.own = view.own.scene, view.own.actor, nil end
@@ -105,8 +106,14 @@ function Units:Load(battle)
 		self.pool[#self.pool + 1] = view
 	end
 	self.views = {}
+end
+
+-- battle may also be the guild hall: anything with a map and units. peaceful: no health bars.
+function Units:Load(battle)
+	self:Clear()
+	self.map, self.peaceful = battle.map, battle.peaceful
 	local _, class = UnitClass("player")
-	local skirmish = not ZC.Game.campaignBattle
+	local skirmish = not ZC.Game.campaignBattle and not self.peaceful
 	for _, unit in ipairs(battle.units) do
 		-- Your own character leads the squad when their class is in it.
 		if skirmish and unit.side == "player" and unit.class == class then
@@ -147,7 +154,7 @@ end
 
 -- A campaign fighter's own dressed body, taken over from the wardrobe.
 function Units:Borrow(view)
-	local campaign = ZC.Game.campaignBattle and ZC.Game.campaign
+	local campaign = (ZC.Game.campaignBattle or self.peaceful) and ZC.Game.campaign
 	local fighter = campaign and view.unit.side == "player" and campaign:Fighter(view.unit.fighter)
 	local body = fighter and ZC.Wardrobe:Body(fighter)
 	if not body then return end
@@ -169,7 +176,7 @@ function Units:Redress()
 			local before = view.serial
 			if self:Borrow(view) and view.serial ~= before then
 				view.accepted, view.loaded, view.age = true, false, 0
-				self:Play(view, ANIM.stand)
+				self:Play(view, view.rest or ANIM.stand)
 				self:Place(view)
 			end
 		end
@@ -231,8 +238,9 @@ function Units:Place(view)
 		view.token:SetAlpha(view.alpha)
 		Board:Stand(view.token, view.x, view.y, view.height, 1.35, 1.35)
 	end
-	view.plate:SetShown(shown and not view.dead)
-	if shown and not view.dead then
+	local plated = shown and not view.dead and not self.peaceful
+	view.plate:SetShown(plated)
+	if plated then
 		local head = self:Head(view)
 		view.plate:ClearAllPoints()
 		view.plate:SetPoint("BOTTOM", board, "BOTTOMLEFT", head[1], head[2])
@@ -318,7 +326,7 @@ function Units:Animate(elapsed)
 			view.restIn = view.restIn - elapsed
 			if view.restIn <= 0 then
 				view.restIn = nil
-				self:Play(view, view.dead and ANIM.dead or ANIM.stand)
+				self:Play(view, view.dead and ANIM.dead or view.rest or ANIM.stand)
 			end
 		end
 		if view.targetYaw then

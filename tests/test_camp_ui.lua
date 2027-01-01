@@ -41,7 +41,9 @@ end
 SlashCmdList.ZEPPELINCOMMAND("")
 local data = Game.campaign.data
 assert(#data.roster == 1 and data.roster[1].name == "Erikk" and data.roster[1].isPlayer)
-assert(Screens.side.launch.disabled, "no squad yet")
+assert(Screens.page == "hall" and not ZC.Board.frame.hidden, "home")
+press(Screens.tabs.map)
+assert(Screens.side.launch.disabled and ZC.Board.frame.hidden, "no squad yet")
 
 -- recruit from the guild list, filter, scroll, and look at mercenaries
 press(Screens.tabs.recruit)
@@ -64,14 +66,14 @@ assert(#data.roster == 5 and data.gold == 100)
 assert(data.roster[2].race and data.roster[2].sex, "race is known")
 press(Screens.list.source)
 assert(Screens.list.rows[1].person.hired and not Screens.list.rows[7].person)
-press(Screens.tabs.roster)
+press(Screens.tabs.hall) press(Screens.hallPage.doors.roster)
 MOCK.tick(ZC, 1)
 local starts, actor = 0, Screens.preview.actor
 actor.SetAnimation = function() starts = starts + 1 end
 MOCK.tick(ZC, 5)
 assert(starts == 0, "the idle animation plays on without being restarted")
 actor.SetAnimation = nil
-press(Screens.tabs.memorial)
+press(Screens.tabs.hall) press(Screens.hallPage.doors.memorial)
 press(Screens.tabs.map)
 
 -- talents, gear and the workshop
@@ -82,7 +84,7 @@ data.gold = 500
 local sword, robe = Game.campaign:Find("dalrend"), Game.campaign:Find("arugal")
 for _ = 1, 9 do Game.campaign:Find("stopwatch") end
 Screens:Refresh()
-assert(Screens.tabs.roster.label.text == "Roster (+5)")
+assert(Screens.tabs.hall.label.text == "Guild Hall (+5)")
 Screens.side.rows[2].scripts.OnClick(Screens.side.rows[2], "RightButton")
 assert(Screens.page == "roster" and Screens.pick == smith and Screens.sub == "gear")
 press(Screens.gearPanel.rows[1])
@@ -107,7 +109,7 @@ Screens.pick = data.roster[1] Screens:Refresh()
 MOCK.dump()
 press(Screens.card.talents)
 assert(not Screens.list.hidden)
-press(Screens.tabs.workshop)
+press(Screens.tabs.hall) press(Screens.hallPage.doors.workshop)
 assert(Screens.recipeRows[4].disabled, "not learned")
 press(Screens.recipeRows[1])
 press(Screens.bench.rows[1])
@@ -119,7 +121,64 @@ press(Screens.tabs.map)
 data.gold = 100
 
 local capstones = { paladin = { 11, 12, 13, 15 }, hunter = { 1, 2, 3, 5 }, warlock = { 6, 7, 8, 10 }, mage = { 1, 2, 3, 5 }, rogue = { 11, 12, 13, 15 }, priest = { 11, 12, 13, 15 }, warrior = { 6, 7, 8, 10 }, druid = { 6, 7, 8, 10 } }
+-- the hall: building, furniture, hovering and clicking on the crew
+press(Screens.tabs.hall)
+data.gold = 3000
+for _, row in ipairs(Screens.hallPanel.rows) do press(row.buy) if not row.buy.hidden then press(row.buy) end assert(row.buy.hidden) end
+assert(data.gold == 3000 - 2500 - 180 or data.gold < 700, data.gold)
+assert(ZC.Board:Cell(5, 8).object == "totem" and ZC.Board:Cell(9, 8).object == "chest")
+data.roster[3].recovering = 2
+Screens:Refresh()
+MOCK.tick(ZC, 12)
+local places, seated = {}, 0
+for _, view in pairs(ZC.Units.views) do
+	local place = view.x .. "," .. view.y
+	assert(not places[place] and not ZC.Board:Cell(view.x, view.y).object, "a free place for everyone: " .. place)
+	places[place] = true
+	assert(view.plate.hidden and (view.unit.person.recovering == 0) == (view.rest ~= ZC.Units.ANIM.sleep))
+end
+local someone
+for _, view in pairs(ZC.Units.views) do if view.unit.person == smith then someone = view end end
+local feet = ZC.Board.Point(someone.x, someone.y, 0, 0.5)
+local window = ZC.Board.frame
+MOCK.mouse = { window:GetLeft() + feet[1], window:GetBottom() + feet[2] }
+local cursor = GetCursorPosition
+GetCursorPosition = function() return MOCK.mouse[1] * MOCK.scale, MOCK.mouse[2] * MOCK.scale end
+MOCK.tick(ZC, 0.1)
+assert(Screens.pointed == smith, "pointing at a fighter")
+press(Screens.hallPage)
+assert(Screens.page == "roster" and Screens.pick == smith and ZC.Board.frame.hidden and not next(ZC.Units.views))
+MOCK.mouse = { 0, 0 }
+-- a full house has room, however many are hurt
+local real = data.roster
+for hurt = 0, 12 do
+	data.roster = {}
+	for i = 1, 12 do data.roster[i] = { id = 100 + i, name = "F" .. i, class = "mage", isPlayer = i == 1 or nil, xp = 0, kills = 0, missions = 0, recovering = i <= hurt and 3 or 0, talents = {}, gear = {} } end
+	places = {}
+	local map = Screens:HallMap()
+	for _, u in ipairs(Screens:HallCrew()) do
+		assert(not places[u.x .. "," .. u.y] and not map.tiles[u.x][u.y].object and not map.tiles[u.x][u.y].fire, hurt .. " hurt: " .. u.x .. "," .. u.y)
+		places[u.x .. "," .. u.y] = true
+	end
+end
+data.roster = real
+data.roster[3].recovering = 0
+-- choices before a flight
+press(Screens.tabs.map)
+assert(Game.campaign:Seats() == 5)
+press(Screens.choices[2]) assert(Screens.choiceShield.hidden, "no squad, no blessing")
+for i = 1, 5 do press(Screens.side.rows[i]) end
+assert(#Screens.squad == 5)
+press(Screens.choices[1]) press(Screens.choiceMenu.rows[4]) assert(data.totem == "water")
+press(Screens.choices[2]) press(Screens.choiceMenu.rows[2]) assert(data.blessing)
+press(Screens.choices[3]) press(Screens.choiceMenu.rows[1]) assert(data.soulstone == Screens.squad[1])
+press(Screens.choices[3]) press(Screens.choiceShield) assert(Screens.choiceShield.hidden)
+for i = 1, 5 do press(Screens.side.rows[i]) end
+data.gold = 100
+
 local function mission()
+	if Screens.page ~= "map" then press(Screens.tabs.map) end
+	if #Screens.squad > 0 then Game.campaign.data.soulstone = Screens.squad[1] end
 	-- everyone flies with a capstone, so that companions and the like are played on the real screen
 	for _, f in ipairs(Game.campaign.data.roster) do
 		f.xp = math.max(f.xp, 50)
@@ -129,7 +188,7 @@ local function mission()
 	end
 	Screens:Refresh()
 	for _, row in ipairs(Screens.side.rows) do
-		if not row.hidden and row.fighter.recovering == 0 and not Screens:InSquad(row.fighter.id) and #Screens.squad < 4 then press(row) end
+		if not row.hidden and row.fighter.recovering == 0 and not Screens:InSquad(row.fighter.id) and #Screens.squad < Game.campaign:Seats() then press(row) end
 	end
 	press(Screens.side.launch)
 	assert(Screens.flight and Screens.side.wait.disabled, "in the air")
@@ -162,7 +221,7 @@ while not Game.campaign.data.over and missions < 8 do
 			for i, u in ipairs(Game.battle.units) do assert(before[i] == u.name .. u.hp .. u.x .. u.y .. tostring(u.dead), "same battle") end
 			settle()
 		end
-		if missions % 4 == 1 then
+		if missions % 4 == 1 and not Game.battle.over then
 			-- log out in the very moment the last blow lands, before the result is shown
 			while not Game.battle.over do
 				for _, u in ipairs(Game.battle:Living("player")) do play(u, Game.battle) end
@@ -189,6 +248,7 @@ while not Game.campaign.data.over and missions < 8 do
 	elseif #Game.campaign.data.roster < 6 and Game.campaign.data.gold >= 50 then
 		press(Screens.tabs.recruit) press(Screens.card.action) press(Screens.tabs.map)
 	else
+		if Screens.page ~= "map" then press(Screens.tabs.map) end
 		press(Screens.side.wait)
 	end
 end
@@ -196,6 +256,7 @@ assert(missions >= 4 and relogs >= 1, "played " .. missions)
 assert(companions > 0, "nobody called a companion")
 
 -- lose, and begin anew
+if Screens.page ~= "map" then press(Screens.tabs.map) end
 Game.campaign.data.dread = 99
 while not Game.campaign.data.over do press(Screens.side.wait) end
 assert(not Screens.over.hidden)
@@ -203,7 +264,7 @@ press(Screens.over.again)
 assert(Game.campaign.data.day == 1 and #Game.campaign.data.fallen == 0 and Screens.over.hidden)
 
 -- abandoning takes two clicks
-press(Screens.tabs.memorial)
+press(Screens.hallPage.doors.memorial)
 local old = Game.campaign
 press(Screens.card.action)
 assert(Game.campaign == old)

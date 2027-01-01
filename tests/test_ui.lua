@@ -6,7 +6,7 @@ local ZC = MOCK.load(ROOT)
 local Game, Board, Camera, Units, Rules, Data = ZC.Game, ZC.Board, ZC.Camera, ZC.Units, ZC.Rules, ZC.Data
 math.randomseed(11)
 SlashCmdList.ZEPPELINCOMMAND("")
-assert(Game.mode == "camp" and Board.frame.hidden and not ZC.Screens.root.hidden, "opens on the map")
+assert(Game.mode == "camp" and ZC.Screens.page == "hall" and not ZC.Screens.root.hidden, "opens in the guild hall")
 SlashCmdList.ZEPPELINCOMMAND("skirmish")
 assert(Camera.status == "calibrated (pixels)", Camera.status)
 

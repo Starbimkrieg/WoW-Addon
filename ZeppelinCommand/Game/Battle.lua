@@ -11,8 +11,9 @@ local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 ---------------------------------------------------------------- setup
 -- options:
 --   map, biome: keys into Data.maps and Data.biomes
---   squad: list of fighters { class = key, name, hp, maxHp, aim, display, id, isPlayer }, up to four
+--   squad: list of fighters { class = key, name, hp, maxHp, aim, display, id, isPlayer }, up to five
 --   foes, tribe: key into Data.foes, and the name in front of each enemy's title
+--   support: { totem, blessing, water, haste } from the guild hall
 --   enemies, level: how many enemies, and how seasoned (1 is normal)
 --   random: function like math.random. plain: no clutter changes.
 function Battle.New(options)
@@ -68,6 +69,9 @@ function Battle.New(options)
 		seen[unit.name] = (seen[unit.name] or 0) + 1
 		if seen[unit.name] > 1 then unit.name = unit.name .. " " .. seen[unit.name] end
 	end
+	local support = options.support or {}
+	self.totem, self.blessing, self.water = support.totem, support.blessing, support.water
+	if support.haste then for _, unit in ipairs(self:Living("player")) do unit.ap = 3 end end
 	self:UpdateSight()
 	return self
 end
@@ -76,7 +80,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -243,7 +247,7 @@ end
 -- Tiles the unit can reach now. node.cost <= allowance is one action, beyond that is a dash.
 -- Enemies the player cannot see do not block the preview, so hidden units stay secret.
 function Battle:Reach(unit, actions)
-	actions = actions or unit.ap
+	actions = min(actions or unit.ap, 2) -- one walk is never more than a dash
 	if actions <= 0 then return {} end
 	return Rules.Flood(self.map, unit.x, unit.y, self:MoveAllowance(unit) * actions, function(x, y)
 		local blocker = self:UnitAt(x, y)
@@ -439,7 +443,14 @@ function Battle:Hurt(target, amount, info)
 		type = "damage", unit = target, amount = amount, absorbed = absorbed, crit = info.crit,
 		hp = target.hp, absorb = target.absorb, x = target.x, y = target.y, visible = target.visible,
 	})
-	if target.hp <= 0 then
+	if target.hp <= 0 and target.soulstone then
+		target.soulstone, target.soulUsed = nil, true
+		target.hp = floor(target.maxHp / 2)
+		for _, name in ipairs({ "dot", "stun", "sleep", "mortal" }) do target.status[name] = nil end
+		self:Emit({ type = "heal", unit = target, amount = target.hp, hp = target.hp, visible = true })
+		self:Emit({ type = "status", unit = target, text = "Soulstone!", visible = true })
+		self:Log(target.name .. " falls, and the Soulstone calls them back.", "good")
+	elseif target.hp <= 0 then
 		target.dead = true
 		local killer = self.credit
 		if killer and killer.side ~= target.side then
@@ -456,6 +467,10 @@ function Battle:Hurt(target, amount, info)
 		end
 	else
 		if target.side == "enemy" and not target.awake then self:WakePod(target.pod, target) end
+		if target.perks and target.perks.healthstone and not target.stoneUsed and target.hp <= target.maxHp / 2 then
+			target.stoneUsed = true
+			self:Mend(target, target.perks.healthstone)
+		end
 		if (target.def.enrages or target.perks and target.perks.enrages) and not target.enraged and target.hp <= target.maxHp / 2 then
 			target.enraged = true
 			target.move = target.move + 2
@@ -617,6 +632,10 @@ function Battle:Resolve(attacker, target, ability, reaction)
 				target.dotDamage, target.dotOwner = ability.dot[2], attacker.id
 				self:Emit({ type = "status", unit = target, text = ability.name, visible = target.visible })
 			end
+		end
+		if ability.melee and target.perks and target.perks.thorns and not attacker.dead then
+			self.credit = target
+			self:Hurt(attacker, target.perks.thorns, { pure = true })
 		end
 	else
 		self:Log(("%s%s misses %s (%d%%)."):format(attacker.name, verb, target.name, odds.chance))
@@ -1048,6 +1067,11 @@ function Battle:BeginSide(side)
 		end
 		if unit.perks and unit.perks.regen then self:Mend(unit, unit.perks.regen) end
 		self:Scorch(unit)
+	end
+	if side == "player" and self.water then
+		local hurt = {}
+		for _, unit in ipairs(self:Living("player")) do if unit.hp < unit.maxHp and not unit.status.mortal then hurt[#hurt + 1] = unit end end
+		if #hurt > 0 then self:Mend(hurt[self.random(#hurt)], self.random(1, 2)) end
 	end
 	self:UpdateSight()
 	self:CheckEnd()

@@ -286,4 +286,110 @@ land = np.minimum(np.hypot((xx - .24) / .15, (yy - .52) / .42), np.hypot((xx - .
 paper[land > 1] = paper[land > 1] * (0.55, 0.62, 0.66)
 paper[np.abs(land - 1) < .03] = (70, 48, 28)
 save("parchment", rgb(paper))
+# ---- the guild hall
+k = 512
+def boards(colors, count, upright=False, gap=6):
+    grain = np.asarray(Image.fromarray((noise(S, 6) * 255).astype("uint8")).resize((k, k // 10)).resize((k, k))) / 255
+    img = rgb(ramp(grain, colors))
+    d = ImageDraw.Draw(img, "RGBA")
+    for i in range(count):
+        y0, y1 = i * k // count, (i + 1) * k // count
+        d.rectangle([0, y0, k, y1], fill=(0, 0, 0, int(rng.integers(0, 54))))
+        d.line([(0, y0), (k, y0)], fill=(26, 15, 8, 255), width=gap)
+        x = int(rng.integers(60, k - 60))
+        d.line([(x, y0), (x, y1)], fill=(26, 15, 8, 255), width=gap)
+        for dx in (-14, 14):
+            d.ellipse([x + dx - 4, (y0 + y1) // 2 - 4, x + dx + 4, (y0 + y1) // 2 + 4], fill=(30, 22, 16, 255))
+    return img.rotate(90) if upright else img
+
+
+save("planks", boards([(84, 54, 30), (116, 78, 44), (140, 98, 58)], 4).resize((S, S), Image.LANCZOS))
+wall = boards([(62, 40, 24), (88, 58, 34), (108, 74, 44)], 6, True)
+d = ImageDraw.Draw(wall, "RGBA")
+for y in (0, k - 70):
+    d.rectangle([0, y, k, y + 70], fill=(64, 40, 22, 255), outline=(24, 14, 8, 255), width=8)
+d.rectangle([0, 0, 38, k], fill=(74, 46, 26, 255), outline=(24, 14, 8, 255), width=6)
+save("timber", wall.resize((S, S), Image.LANCZOS))
+bed = Image.new("RGB", (k, k), (150, 40, 34))
+d = ImageDraw.Draw(bed)
+d.rectangle([0, 0, k, 150], fill=(226, 216, 196))
+d.rectangle([60, 26, k - 60, 122], fill=(246, 240, 226), outline=(150, 138, 116), width=6)
+d.rectangle([0, 150, k, 188], fill=(232, 196, 110))
+d.rectangle([0, 0, k - 1, k - 1], outline=(70, 24, 18), width=12)
+save("bed", bed.resize((S, S), Image.LANCZOS))
+table = rgb(paper).resize((k, k))
+d = ImageDraw.Draw(table)
+d.line([(70, 420), (160, 330), (250, 350), (330, 220), (430, 130)], fill=(150, 30, 22), width=14)
+d.line([(400, 100), (460, 160)], fill=(150, 30, 22), width=16)
+d.line([(460, 100), (400, 160)], fill=(150, 30, 22), width=16)
+d.rectangle([0, 0, k - 1, k - 1], outline=(70, 44, 24), width=34)
+save("wartable", table.resize((S, S), Image.LANCZOS))
+
+INK = (30, 20, 12, 255)
+img, d = canvas()  # treasure chest
+d.ellipse([70, 430, 442, 506], fill=(0, 0, 0, 90))
+d.rectangle([90, 300, 422, 484], fill=(122, 76, 36, 255), outline=INK, width=6)
+d.pieslice([90, 130, 422, 400], 180, 360, fill=(98, 60, 28, 255), outline=INK, width=6)
+d.ellipse([104, 236, 408, 326], fill=(232, 178, 48, 255), outline=INK, width=6)
+for i in range(26):
+    x, y = 126 + int(rng.integers(0, 260)), 226 + int(rng.integers(0, 62))
+    d.ellipse([x - 16, y - 10, x + 16, y + 10], fill=(255, 214, 92, 255), outline=(150, 100, 20, 255), width=3)
+for x in (118, 372):
+    d.rectangle([x, 316, x + 24, 484], fill=(196, 156, 60, 255), outline=INK, width=4)
+d.rectangle([232, 318, 280, 384], fill=(212, 172, 70, 255), outline=INK, width=5)
+finish("chest", img, outline=5)
+img, d = canvas()  # anvil on a stump
+d.ellipse([90, 430, 422, 506], fill=(0, 0, 0, 90))
+d.rectangle([168, 370, 344, 486], fill=(110, 74, 42, 255), outline=INK, width=6)
+d.polygon([(206, 300), (306, 300), (336, 372), (176, 372)], fill=(74, 78, 86, 255), outline=INK, width=6)
+d.polygon([(72, 214), (420, 214), (420, 286), (320, 306), (190, 306), (150, 270)], fill=(106, 112, 122, 255), outline=INK, width=6)
+d.line([(86, 224), (412, 224)], fill=(190, 198, 208, 255), width=10)
+d.line([(286, 196), (396, 104)], fill=(128, 84, 44, 255), width=20)
+d.polygon([(252, 160), (306, 226), (270, 250), (214, 186)], fill=(88, 92, 100, 255), outline=INK, width=6)
+finish("anvil", img, outline=5)
+img, d = canvas()  # totem, tinted in game
+d.ellipse([140, 436, 372, 506], fill=(0, 0, 0, 90))
+for i, (y, w) in enumerate(((370, 84), (254, 76), (138, 68))):
+    d.rounded_rectangle([256 - w, y, 256 + w, y + 118], 20, fill=[(176, 150, 118, 255), (206, 182, 148, 255)][i % 2], outline=INK, width=6)
+    for sx in (-1, 1):
+        cx = 256 + sx * w * .48
+        d.polygon([(cx - 20, y + 32), (cx + 20, y + 32 - sx * -8), (cx + 14, y + 56), (cx - 14, y + 56)], fill=(255, 255, 255, 255), outline=INK, width=5)
+    d.rectangle([256 - w * .5, y + 78, 256 + w * .5, y + 98], fill=INK)
+for sx in (-1, 1):
+    d.polygon([(256 + sx * 62, 168), (256 + sx * 190, 96), (256 + sx * 160, 176), (256 + sx * 66, 232)], fill=(190, 166, 132, 255), outline=INK, width=6)
+d.polygon([(196, 140), (256, 40), (316, 140)], fill=(220, 198, 166, 255), outline=INK, width=6)
+finish("totem", img, outline=5)
+img, d = canvas()  # soulwell
+glow = Image.new("RGBA", img.size)
+ImageDraw.Draw(glow).ellipse([96, 40, 416, 380], fill=(170, 60, 255, 170))
+img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(40)))
+d.ellipse([90, 400, 422, 506], fill=(70, 62, 84, 255), outline=INK, width=6)
+d.ellipse([120, 396, 392, 468], fill=(128, 40, 196, 255), outline=(40, 22, 60, 255), width=6)
+d.polygon([(256, 70), (326, 190), (256, 390), (186, 190)], fill=(176, 84, 246, 255), outline=(50, 14, 84, 255), width=6)
+d.polygon([(256, 70), (286, 196), (256, 390), (186, 190)], fill=(222, 160, 255, 255))
+finish("soulwell", img, outline=4)
+img, d = canvas()  # scrying orb
+d.ellipse([130, 430, 382, 506], fill=(0, 0, 0, 90))
+d.polygon([(196, 484), (316, 484), (286, 320), (226, 320)], fill=(150, 120, 60, 255), outline=INK, width=6)
+d.polygon([(170, 300), (342, 300), (300, 346), (212, 346)], fill=(196, 160, 84, 255), outline=INK, width=6)
+d.ellipse([146, 96, 366, 316], fill=(62, 116, 214, 255), outline=(16, 26, 70, 255), width=6)
+d.ellipse([172, 116, 322, 262], fill=(110, 176, 250, 255))
+d.ellipse([196, 132, 254, 184], fill=(226, 244, 255, 255))
+finish("orb", img, outline=5)
+img, d = canvas()  # ale barrel on its side
+d.ellipse([80, 436, 432, 506], fill=(0, 0, 0, 90))
+d.polygon([(110, 486), (160, 400), (352, 400), (402, 486)], fill=(84, 54, 28, 255), outline=INK, width=6)
+d.ellipse([110, 130, 402, 430], fill=(112, 70, 34, 255), outline=(66, 68, 74, 255), width=24)
+for x in range(170, 360, 44):
+    d.line([(x, 168), (x, 394)], fill=(66, 40, 20, 255), width=6)
+d.rectangle([238, 330, 274, 402], fill=(206, 168, 70, 255), outline=INK, width=5)
+d.ellipse([212, 226, 300, 306], fill=(226, 184, 84, 255), outline=INK, width=5)
+finish("barrel", img, outline=5)
+for name, cloth, trim in (("banner_horde", (150, 26, 20, 255), (40, 20, 16, 255)), ("banner_alliance", (28, 62, 140, 255), (222, 184, 82, 255))):
+    img, d = canvas()
+    d.line([(110, 50), (402, 50)], fill=(120, 84, 44, 255), width=20)
+    d.polygon([(136, 56), (376, 56), (376, 420), (256, 490), (136, 420)], fill=cloth, outline=trim, width=18)
+    emblem = Image.open(OUT / "zeppelin.tga").resize((210, 210), Image.LANCZOS)
+    img.alpha_composite(emblem, (151, 150))
+    finish(name, img, outline=4)
 print(sorted(p.name for p in OUT.iterdir()), sum(p.stat().st_size for p in OUT.iterdir()) // 1024, "KB")

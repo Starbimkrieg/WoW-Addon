@@ -110,6 +110,7 @@ function Game:ShowCamp()
 	Board.frame:Hide()
 	HUD.root:Hide()
 	GameTooltip:Hide()
+	for _, pool in ipairs({ self.texts, self.sparks }) do for _, t in ipairs(pool) do t:Hide() t.busy = nil end end
 	self.title:SetText("Zeppelin Command")
 	Screens:Show()
 end
@@ -178,6 +179,7 @@ function Game:StartBattle(battle)
 	Camera.focus.x, Camera.focus.y = Camera:World(lead.x + 2, lead.y + 2)
 	self:Reproject()
 	HUD:SetTurn(battle.side, battle.round)
+	HUD:SetSupport(battle)
 	HUD:Log("The enemy is out there somewhere. Move up, and stay in cover.", "warn")
 	self:SelectNext()
 end
@@ -935,6 +937,7 @@ function Game:Settle()
 	local battle = self.battle
 	battle.events, self.index = {}, 1
 	self:UpdateFading()
+	HUD:SetSupport(battle)
 	if battle.over then
 		self:Refresh()
 		if not self.reported then
@@ -1051,11 +1054,12 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 		if Game.window then
 			Game.window:SetScale(ZC.db.scale)
 			if Game.battle then Game.recheck = 0.1 end
+			Screens.recheck = 0.1
 		end
 	elseif command == "tokens" then
 		ZC.db.tokens = not ZC.db.tokens
 		say("portrait tokens " .. (ZC.db.tokens and "on" or "off") .. ".")
-		if Game.battle then Units:Layout() end
+		if Game.battle or Units.peaceful then Units:Layout() end
 	elseif command == "sound" then
 		ZC.db.mute = not ZC.db.mute
 		say("sound " .. (ZC.db.mute and "off" or "on") .. ".")

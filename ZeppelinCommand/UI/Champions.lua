@@ -18,6 +18,8 @@ local function itemIcon(key)
 	return icon or ICONS .. "INV_Misc_QuestionMark"
 end
 
+Screens.Icons = ICONS
+
 local function upgrades(item)
 	local parts = {}
 	for _, key in ipairs({ "upgrade", "coating" }) do
@@ -46,6 +48,8 @@ local function iconRow(parent, width, height, onClick)
 	row:SetScript("OnClick", function() onClick(row) end)
 	return row
 end
+
+Screens.IconRow = iconRow
 
 local function shade(row, picked, alpha)
 	row.back:SetColorTexture(picked and 0.3 or 0.1, picked and 0.25 or 0.1, 0.1, picked and 0.8 or 0.5)
@@ -192,6 +196,18 @@ function Screens:CreateGear()
 		row:SetPoint("TOPLEFT", 14, -44 - (i - 1) * 50)
 		panel.slots[i] = row
 	end
+	panel.upgrade = HUD.Button(panel.slots[1], "Upgrade", 100, function()
+		local item = self.pick.gear.weapon
+		self:Open("workshop")
+		self.workItem = item
+		for _, recipe in ipairs(Data.recipes) do
+			if self.campaign:Knows(recipe) and Champion.Fits(recipe, item) then self.recipe = recipe break end
+		end
+		self:Refresh()
+	end)
+	panel.upgrade:SetPoint("RIGHT", -10, 0)
+	panel.slots[1].side:ClearAllPoints()
+	panel.slots[1].side:SetPoint("RIGHT", -122, 0)
 	panel.holdTitle = HUD.Text(panel, "GameFontNormal", GOLD)
 	panel.holdTitle:SetPoint("TOPLEFT", 16, -206)
 	panel.rows = {}
@@ -238,6 +254,7 @@ end
 function Screens:RefreshGear()
 	local panel, fighter, stash = self.gearPanel, self.pick, {}
 	panel.title:SetText("Gear of " .. fighter.name)
+	panel.upgrade:SetShown(fighter.gear.weapon ~= nil)
 	for i, slot in ipairs(Champion.SLOTS) do
 		local row, item = panel.slots[i], fighter.gear[slot]
 		shade(row, item ~= nil)
@@ -341,7 +358,7 @@ function Screens:RefreshWorkshop()
 		row.name:SetText(known and r.name or r.name .. "  (not found yet)")
 		row.name:SetTextColor(unpack(known and GOLD or GREY))
 		row.text:SetText(Champion.Describe(r.stats) .. (known and "" or (". Carried by %s."):format(Data.foes[r.foes].plural)))
-		row.side:SetText(known and ("%s\n%s, %d gold"):format(r.craft, r.once and "one mission" or "permanent", r.cost) or r.craft)
+		row.side:SetText(known and ("%s\n%s, %d gold"):format(r.craft, r.once and "one mission" or "permanent", campaign:Price(r)) or r.craft)
 	end
 
 	bench.title:SetText(recipe.name)
@@ -366,6 +383,6 @@ function Screens:RefreshWorkshop()
 	local able, why = false, nil
 	if self.workItem then able, why = campaign:CanCraft(recipe, self.workItem) end
 	bench.craft:SetEnabled(able and true or false)
-	bench.craft:SetText(("Craft for %d gold"):format(recipe.cost))
+	bench.craft:SetText(("Craft for %d gold"):format(campaign:Price(recipe)))
 	bench.why:SetText(why or "")
 end
