@@ -78,6 +78,7 @@ end
 function Screens:Open(page, pick, sub)
 	if self.flight then return end
 	self.page, self.offset, self.pick, self.sub, self.subOffset = page, 0, pick, sub, 0
+	self.classes:Hide()
 	self.armed = nil
 	if page == "recruit" or page == "roster" then Guild:Request() Guild:Scan() end
 	self:Refresh()
@@ -384,6 +385,52 @@ function Screens:Update(elapsed)
 end
 
 ---------------------------------------------------------------- roster, recruits, memorial
+local CLASSES = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }
+
+-- The class drop-down. A click anywhere else closes it.
+function Screens:CreateClasses(list)
+	local shield = CreateFrame("Button", nil, list)
+	shield:SetAllPoints(self.root)
+	shield:SetFrameLevel(list:GetFrameLevel() + 40)
+	shield:SetScript("OnClick", function() shield:Hide() end)
+	local menu = HUD.Panel(shield, 170, 16 + 24 * (#CLASSES + 1), 0.98)
+	menu:SetPoint("TOPLEFT", list.filter, "BOTTOMLEFT", 0, -2)
+	menu:SetFrameLevel(shield:GetFrameLevel() + 2)
+	menu.rows = {}
+	for i = 0, #CLASSES do
+		local class = CLASSES[i]
+		local row = CreateFrame("Button", nil, menu)
+		row:SetSize(154, 24)
+		row:SetPoint("TOPLEFT", 8, -8 - i * 24)
+		row.name = HUD.Text(row, "GameFontNormal")
+		row.name:SetPoint("LEFT", 8, 0)
+		row.name:SetText(class and Data.fighters[class].title .. "s" or "All classes")
+		if class then row.name:SetTextColor(classColor(class)) end
+		row.count = HUD.Text(row, "GameFontHighlightSmall", GREY, "RIGHT")
+		row.count:SetPoint("RIGHT", -8, 0)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		row:SetScript("OnClick", function()
+			self.class, self.offset, self.pick = class, 0, nil
+			shield:Hide()
+			self:Refresh()
+		end)
+		menu.rows[i] = row
+	end
+	shield:Hide()
+	self.classes, self.classMenu = shield, menu
+end
+
+function Screens:ToggleClasses()
+	if self.classes:IsShown() then self.classes:Hide() return end
+	local chosen = self.class
+	for i = 0, #CLASSES do
+		self.class = CLASSES[i]
+		self.classMenu.rows[i].count:SetText(#self:People())
+	end
+	self.class = chosen
+	self.classes:Show()
+end
+
 function Screens:CreateList(root)
 	local page = CreateFrame("Frame", nil, root)
 	page:SetAllPoints()
@@ -400,8 +447,9 @@ function Screens:CreateList(root)
 		self:Refresh()
 	end)
 	list.source:SetPoint("TOPRIGHT", -14, -10)
-	list.filter = HUD.Button(list, "All classes", 130, function() self:NextClass() end)
+	list.filter = HUD.Button(list, "All classes", 130, function() self:ToggleClasses() end)
 	list.filter:SetPoint("TOPRIGHT", -150, -10)
+	self:CreateClasses(list)
 	list.rows = {}
 	for i = 1, ROWS do
 		local row = CreateFrame("Button", nil, list)
@@ -487,8 +535,12 @@ function Screens:CheckPreview(elapsed)
 	local preview = self.preview
 	preview.waiting = preview.waiting + elapsed
 	if preview.waiting > 0.3 then
-		preview.waiting = preview.actor:IsLoaded() and nil or 0
-		pcall(preview.actor.SetAnimation, preview.actor, 0)
+		preview.waiting = 0
+		-- Start the idle once the model is there, and then leave it alone: every call starts it over.
+		if preview.actor:IsLoaded() then
+			preview.waiting = nil
+			pcall(preview.actor.SetAnimation, preview.actor, 0)
+		end
 	end
 end
 
@@ -512,15 +564,6 @@ function Screens:ShowModel(person)
 	if not body then pcall(source.actor.SetModelByCreatureDisplayID, source.actor, display) end
 	stage(source.scene, source.actor, self.card)
 	pcall(source.actor.SetAnimation, source.actor, 0)
-end
-
-local CLASSES = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }
-function Screens:NextClass()
-	local at = 0
-	for i, class in ipairs(CLASSES) do if class == self.class then at = i end end
-	self.class = CLASSES[at + 1]
-	self.offset, self.pick = 0, nil
-	self:Refresh()
 end
 
 function Screens:People()
@@ -550,7 +593,7 @@ function Screens:RefreshList()
 	list.source:SetShown(recruiting and #Guild.members > 0)
 	list.source:SetText(hired and "Guildies" or "Mercenaries")
 	list.filter:SetShown(recruiting)
-	list.filter:SetText(self.class and Data.fighters[self.class].title .. "s" or "All classes")
+	list.filter:SetText(self.class and Data.fighters[self.class].title .. "s  v" or "All classes  v")
 	list.title:SetText(self.page == "roster" and ("Your crew  (%d / %d)"):format(#people, Campaign.ROSTER_MAX)
 		or self.page == "memorial" and ("The fallen  (%d)"):format(#people)
 		or hired and "Mercenaries looking for work today" or ("Your guild  (%d available)"):format(#people))
