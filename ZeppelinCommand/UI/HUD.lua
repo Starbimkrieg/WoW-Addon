@@ -141,7 +141,7 @@ function HUD:CreateActions(root)
 	bar.title = text(bar, "GameFontNormal")
 	bar.title:SetPoint("BOTTOM", bar, "TOP", 0, 4)
 	self.buttons = {}
-	for i = 1, 6 do
+	for i = 1, 8 do
 		local b = CreateFrame("Button", nil, bar)
 		b:SetSize(48, 48)
 		b:SetPoint("LEFT", 14 + (i - 1) * 56, 0)
@@ -176,7 +176,7 @@ function HUD:AbilityTooltip(b)
 	local facts = {}
 	if a.range and a.range > 1 then facts[#facts + 1] = "Range " .. a.range end
 	if a.damage then
-		facts[#facts + 1] = a.damage[1] .. "-" .. a.damage[2] .. (a.kind == "heal" and " healing" or " damage")
+		facts[#facts + 1] = a.damage[1] .. "-" .. a.damage[2] .. ((a.kind == "heal" or a.nova == "ally") and " healing" or " damage")
 	end
 	if a.cooldown then facts[#facts + 1] = a.cooldown .. " turn cooldown" end
 	if #facts > 0 then GameTooltip:AddLine(table.concat(facts, ", "), 0.8, 0.8, 0.8) end
@@ -188,11 +188,14 @@ end
 function HUD:UpdateActions(battle, unit, ability, busy)
 	self.bar:SetShown(battle.side == "player" and not battle.over)
 	self.bar.title:SetText(unit and unit.name or "")
-	if unit then self.bar.title:SetTextColor(unpack(ZC.Units:Color(unit))) end
+	if unit then
+		self.bar.title:SetTextColor(unpack(ZC.Units:Color(unit)))
+		self.bar:SetWidth(28 + math.max(6, #unit.abilities) * 56 + 70)
+	end
 	for i, b in ipairs(self.buttons) do
 		local id = unit and unit.abilities[i]
 		b:SetShown(id ~= nil)
-		b.ability, b.reason = id and Data.abilities[id], nil
+		b.ability, b.reason = id and battle:Ability(unit, id), nil
 		if id then
 			local usable, reason = battle:Usable(unit, id)
 			b.reason = reason
@@ -266,7 +269,7 @@ function HUD:ShowTarget(ability, target, odds, prompt)
 	for _, line in ipairs(p.lines) do line[1]:SetText("") line[2]:SetText("") end
 	p.chance:SetText("")
 	p.damage:SetText(ability.damage and ability.damage[1] .. "-" .. ability.damage[2]
-		.. (ability.kind == "heal" and " healing" or " damage") or "")
+		.. ((ability.kind == "heal" or ability.nova == "ally") and " healing" or " damage") or "")
 	if odds then
 		local state = STATES[odds.state]
 		p.state:SetText(state[1])
@@ -366,6 +369,8 @@ function HUD:ShowResult(battle, report)
 		lines[#lines + 1] = ""
 		lines[#lines + 1] = (report.gold > 0 and "|cffffd100+" .. report.gold .. " gold|r     " or "")
 			.. (report.dread > 0 and "|cffff5544Dread +" .. report.dread .. "|r" or "|cff88ff88Dread " .. report.dread .. "|r")
+		if report.item then lines[#lines + 1] = "|cff66bbffFound: " .. Data.items[report.item].name .. "|r" end
+		if report.recipe then lines[#lines + 1] = "|cffffd100Recipe learned: " .. ZC.Champion.Recipe[report.recipe].name .. "|r" end
 		for _, entry in ipairs(report.raised) do
 			lines[#lines + 1] = ("|cff88ff88%s reaches level %d|r"):format(entry.name, entry.level)
 		end

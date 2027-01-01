@@ -98,7 +98,7 @@ local function battle(limit)
 		local u = Game.selected
 		local best
 		for i, id in ipairs(u.abilities) do
-			local a = Data.abilities[id]
+			local a = Game.battle:Ability(u, id)
 			if Game.battle:Usable(u, id) and not Game.ability then
 				key(tostring(i))
 				if a.kind ~= "self" and Game.target and (Game.target.side == "enemy" or Game.target.hp < Game.target.maxHp) then best = a key("TAB") key("ENTER") break end

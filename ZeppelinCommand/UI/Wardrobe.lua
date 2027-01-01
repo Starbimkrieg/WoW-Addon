@@ -114,7 +114,9 @@ end
 
 -- Clothes go on once the body is there and the game knows the items; until then, keep trying.
 function Wardrobe:Dress(body)
-	local items = self:Items(body.person)
+	local worn = body.kind ~= "dressed"
+	local items = worn and {} or self:Items(body.person)
+	items = self:Found(body.person, items)
 	local ready = true
 	for _, item in pairs(items) do
 		if not cached(item) then
@@ -123,7 +125,8 @@ function Wardrobe:Dress(body)
 		end
 	end
 	local actor = body.actor
-	try(actor, "Undress", true)
+	-- People drawn as they stand keep their own clothes under what they found.
+	if worn then try(actor, "Dress") else try(actor, "Undress", true) end
 	for _, slot in ipairs(SLOTS) do
 		local item = items[slot]
 		-- A hunter holds the bow, not the sword on their belt.
@@ -136,6 +139,26 @@ function Wardrobe:Dress(body)
 	end
 	try(actor, "SetSheathed", false)
 	return ready
+end
+
+-- Weapons and armor won in the campaign go over everything else.
+function Wardrobe:Found(person, items)
+	local gear, out = person.gear or {}, {}
+	for slot, item in pairs(items) do out[slot] = item end
+	local weapon, chest = gear.weapon and Data.items[gear.weapon.key], gear.chest and Data.items[gear.chest.key]
+	if chest then out[5] = chest.item end
+	if weapon and weapon.type == "bow" then
+		out[16], out[17], out[18] = nil, nil, weapon.item
+	elseif weapon then
+		out[16] = weapon.item
+		if weapon.type ~= "blade" then out[17] = nil end
+	end
+	return out
+end
+
+function Wardrobe:Changed(person)
+	local body = self.bodies[person.name]
+	if body then body.finished, body.tries, body.wait, body.sure = false, 0, 1, nil end
 end
 
 ---------------------------------------------------------------- bodies
@@ -182,8 +205,8 @@ function Wardrobe:Body(person)
 	end
 	self.serial = self.serial + 1
 	fresh.person, fresh.kind, fresh.serial, fresh.wait, fresh.tries = person, kind, self.serial, 0, 0
-	fresh.finished = worn
-	if not worn then self:Dress(fresh) end
+	fresh.finished = worn and not next(person.gear or {})
+	if not fresh.finished then self:Dress(fresh) end
 	self.bodies[person.name] = fresh
 	return fresh
 end

@@ -133,6 +133,7 @@ function Actor:SetModelByUnit(u, _, worn, _, _, _, race)
 	self.display, self.sex, self.race, self.worn = u, MOCK.units[u].sex, race, worn and "own" or {}
 	return MOCK.models
 end
+function Actor:Dress() self.worn = {} end
 function Actor:Undress() self.worn = {} end
 function Actor:TryOn(link, hand) assert(link:match("^item:%d+$")) assert(type(self.worn) == "table") self.worn[#self.worn + 1] = tonumber(link:match("%d+")) end
 function Actor:SetSheathed() end

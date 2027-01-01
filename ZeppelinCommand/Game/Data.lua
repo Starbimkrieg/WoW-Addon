@@ -28,7 +28,7 @@ Data.abilities = {
 		text = "Rush a visible enemy and strike. A hit dazes them: -20 aim.",
 	},
 	taunt = {
-		name = "Challenging Shout", icon = "Ability_BullRush", kind = "self", cost = 1, cooldown = 3, anim = "roar",
+		name = "Challenging Shout", icon = "Ability_BullRush", kind = "self", reach = 6, cost = 1, cooldown = 3, anim = "roar",
 		text = "Enemies within 6 tiles must attack you next turn. You gain 2 armor until then. Does not end your turn.",
 	},
 	shoot = {

@@ -223,7 +223,7 @@ function Game:PressAbility(index)
 	local unit = self.selected
 	local id = unit and unit.abilities[index]
 	if not id or not self:PlayersTurn() then return end
-	local ability = Data.abilities[id]
+	local ability = self.battle:Ability(unit, id)
 	if not self.battle:Usable(unit, id) then return end
 	if self.ability == ability then
 		if ability.kind == "self" then self:Confirm() else self:ClearAbility() end
@@ -379,7 +379,7 @@ function Game:Click()
 		if over.ap > 0 then self:Select(over) end
 	elseif over then
 		-- Clicking a troll readies the basic attack on it.
-		local ability = Data.abilities[unit.basic]
+		local ability = battle:Ability(unit, unit.basic)
 		if battle:Usable(unit, unit.basic) and battle:CanTarget(unit, ability, over) then
 			self.ability, self.target = ability, over
 			self:Refresh()
@@ -406,7 +406,7 @@ function Game:KeyDown(key)
 	elseif self.window:IsMouseOver() and self.battle then
 		used = true
 		local number = tonumber(key)
-		if number and number >= 1 and number <= 6 then self:PressAbility(number)
+		if number and number >= 1 and number <= 8 then self:PressAbility(number)
 		elseif key == "Q" then self:Rotate(1)
 		elseif key == "E" then self:Rotate(-1)
 		elseif key == "TAB" and self:PlayersTurn() then
@@ -475,6 +475,12 @@ function Game:Refresh()
 	elseif ability.kind == "aoe" or ability.kind == "blink" or ability.kind == "trap" then
 		for _, cell in ipairs(Board.order) do
 			if battle:CanTargetTile(unit, ability, cell.x, cell.y) then Board:Mark(cell.x, cell.y, "mark", 0.6, 0.45, 1, 0.45) end
+		end
+	elseif ability.nova then
+		for _, other in ipairs(battle:Living(ability.nova == "ally" and "player" or "enemy")) do
+			if other.visible and Rules.Range(unit.x, unit.y, other.x, other.y) <= ability.range and (ability.nova == "ally" or battle:Sees(unit, other)) then
+				Board:Mark(other.x, other.y, "ring", ability.nova == "ally" and 0.4 or 1, ability.nova == "ally" and 1 or 0.3, 0.25, 1)
+			end
 		end
 	elseif ability.kind == "attack" and not ability.melee then
 		for _, cell in ipairs(Board.order) do
@@ -566,7 +572,7 @@ function Game:PointAt(x, y, unit)
 			or battle:CanShootObject(mover, ability, x, y)
 	elseif unit then
 		if unit.side == "player" then Board:SetCursor(x, y, 1, 1, 1) return end
-		good = battle:CanTarget(mover, Data.abilities[mover.basic], unit)
+		good = battle:CanTarget(mover, battle:Ability(mover, mover.basic), unit)
 	else
 		local node = self.nodes and self.nodes[Rules.Key(x, y)]
 		good = node and node.stop and node.from
@@ -584,7 +590,7 @@ function Game:PreviewMove(x, y)
 	if not unit or not node or not node.stop or not node.from then return end
 	for _, step in ipairs(Rules.Path(self.nodes, x, y)) do Board:Mark(step.x, step.y, "dot", 1, 1, 1, 0.9) end
 	self:MarkCover(x, y)
-	local basic = Data.abilities[unit.basic]
+	local basic = self.battle:Ability(unit, unit.basic)
 	for _, enemy in ipairs(self.battle:Living("enemy")) do
 		if enemy.visible and Rules.HasLine(self.battle.map, x, y, enemy.x, enemy.y) then
 			local label = "|cffffffffIn sight|r"
@@ -785,6 +791,17 @@ function play.attack(game, e)
 	if not e.ability.bolt then return 0.5 end
 	game.pending = { at = 0.4, event = e }
 	return 0.4 + 0.1 + 0.045 * Rules.Distance(e.x, e.y, e.tx, e.ty)
+end
+
+-- One link of a chain, from target to target.
+function play.arc(game, e)
+	game:Shoot(e, 0.22)
+	return 0.24
+end
+
+function play.flash(game, e)
+	game:Flash(e.x, e.y, BOLTS[e.ability.bolt] or BOLTS.holy, 130, 0.5)
+	return 0.15
 end
 
 function play.cast(game, e)

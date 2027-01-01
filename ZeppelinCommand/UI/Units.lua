@@ -247,7 +247,8 @@ end
 local NOTES = {
 	{ "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
 	{ "taunt", "|cffff9933Taunted|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
-	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" }, { "daze", "|cffffff66Dazed|r" },
+	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" },
+	{ "storm", "|cff8899ffCharged|r" }, { "mortal", "|cffff5544Mortal wound|r" }, { "hot", "|cff66ff66Mending|r" }, { "daze", "|cffffff66Dazed|r" },
 }
 
 function Units:UpdatePlate(view)

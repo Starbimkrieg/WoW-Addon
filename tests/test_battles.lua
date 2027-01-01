@@ -1,6 +1,6 @@
 -- Full battles with a simple scripted player: nothing may error, hang or break an invariant.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Champion", "Battle", "AI", "Campaign" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle

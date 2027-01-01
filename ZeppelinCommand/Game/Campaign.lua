@@ -1,7 +1,7 @@
 -- The campaign: days, threats on the map, the roster, and everyone who did not come back.
 -- All state is plain data in self.data, which is exactly what gets saved.
 local _, ZC = ...
-local Data, Battle = ZC.Data, ZC.Battle
+local Data, Battle, Champion = ZC.Data, ZC.Battle, ZC.Champion
 local Campaign = {}
 Campaign.__index = Campaign
 ZC.Campaign = Campaign
@@ -16,7 +16,7 @@ Campaign.SQUAD_MAX = 4
 Campaign.DAILY_GOLD = 8
 Campaign.DREAD_MAX = 100
 Campaign.THREATS_MAX = 4
-Campaign.LEVELS = { 0, 5, 12, 22, 35, 50 } -- experience needed for levels 1 to 6
+Campaign.LEVELS = { 0, 5, 12, 21, 32, 46, 62, 80 } -- experience needed for levels 1 to 8
 
 -- player: { name, class, race, sex }, your own character, who joins for free.
 function Campaign.New(options)
@@ -25,6 +25,7 @@ function Campaign.New(options)
 		version = Campaign.VERSION, faction = options.faction == "Horde" and "Horde" or "Alliance",
 		day = 1, gold = Campaign.START_GOLD, dread = 0, nextId = 1, nextThreat = 2,
 		roster = {}, fallen = {}, threats = {}, news = {},
+		stash = {}, recipes = {}, nextItem = 1,
 		tally = { won = 0, lost = 0, ignored = 0, kills = 0 },
 	}
 	if options.player then self:Enlist(options.player, true) end
@@ -36,6 +37,9 @@ end
 
 function Campaign.Load(data, random)
 	if type(data) ~= "table" or data.version ~= Campaign.VERSION then return nil end
+	-- Campaigns begun before 0.3 have no gear yet.
+	data.stash, data.recipes, data.nextItem = data.stash or {}, data.recipes or {}, data.nextItem or 1
+	for _, fighter in ipairs(data.roster) do fighter.talents, fighter.gear = fighter.talents or {}, fighter.gear or {} end
 	return setmetatable({ data = data, random = random or math.random }, Campaign)
 end
 
@@ -52,11 +56,12 @@ function Campaign.LevelFor(xp)
 	return level
 end
 
--- Battle numbers for a fighter at their level.
+-- Health and aim for a fighter at their level, with talents and gear.
 function Campaign.Strength(fighter)
 	local def = Data.fighters[fighter.class]
 	local level = Campaign.LevelFor(fighter.xp)
-	return def.hp + (level - 1), def.aim + (level - 1) * 3, level
+	local bonus = Champion.Bonus(fighter)
+	return def.hp + (level - 1) + (bonus.hp or 0), def.aim + (level - 1) * 3 + (bonus.aim or 0), level
 end
 
 function Campaign:Fighter(id)
@@ -68,7 +73,7 @@ function Campaign:Enlist(recruit, isPlayer)
 	local fighter = {
 		id = self.data.nextId, name = recruit.name, class = recruit.class, race = recruit.race, sex = recruit.sex,
 		guid = recruit.guid,
-		xp = 0, kills = 0, missions = 0, recovering = 0, joined = self.data.day, isPlayer = isPlayer or nil,
+		xp = 0, kills = 0, missions = 0, recovering = 0, talents = {}, gear = {}, joined = self.data.day, isPlayer = isPlayer or nil,
 	}
 	self.data.nextId = fighter.id + 1
 	table.insert(self.data.roster, fighter)
@@ -108,6 +113,137 @@ function Campaign:Ready()
 	return list
 end
 
+---------------------------------------------------------------- talents
+-- One point for every level after the first.
+function Campaign:Points(fighter)
+	if not Data.talents[fighter.class] then return 0 end
+	local spent = 0
+	for _ in pairs(fighter.talents) do spent = spent + 1 end
+	return Campaign.LevelFor(fighter.xp) - 1 - spent
+end
+
+function Campaign:CanLearn(fighter, id)
+	local talent = Champion.Talent[id]
+	if not talent or talent.class ~= fighter.class then return false, "Not for this class" end
+	if fighter.talents[id] then return false, "Learned" end
+	local inTree = 0
+	for known in pairs(fighter.talents) do if Champion.Talent[known].tree == talent.tree then inTree = inTree + 1 end end
+	local needed = Champion.NEEDS[talent.row]
+	if inTree < needed then return false, ("Needs %d %s in %s"):format(needed, needed == 1 and "point" or "points", Data.talents[fighter.class][talent.tree].name) end
+	if self:Points(fighter) <= 0 then return false, "No talent points: a fighter earns one per level" end
+	return true
+end
+
+function Campaign:Learn(fighter, id)
+	if not self:CanLearn(fighter, id) then return false end
+	fighter.talents[id] = true
+	return true
+end
+
+---------------------------------------------------------------- gear
+function Campaign:Find(key)
+	local item = { id = self.data.nextItem, key = key }
+	self.data.nextItem = item.id + 1
+	table.insert(self.data.stash, item)
+	return item
+end
+
+local function take(list, item)
+	for i, other in ipairs(list) do if other == item then return table.remove(list, i) end end
+end
+
+function Campaign:Equip(fighter, item)
+	if not Champion.CanWear(fighter.class, item) or not take(self.data.stash, item) then return false end
+	local slot = Data.items[item.key].slot
+	self:Unequip(fighter, slot)
+	fighter.gear[slot] = item
+	return true
+end
+
+function Campaign:Unequip(fighter, slot)
+	local item = fighter.gear[slot]
+	if not item then return false end
+	fighter.gear[slot] = nil
+	table.insert(self.data.stash, item)
+	return true
+end
+
+function Campaign:Sell(item)
+	if not take(self.data.stash, item) then return false end
+	self.data.gold = self.data.gold + Champion.SELL[Data.items[item.key].tier]
+	return true
+end
+
+---------------------------------------------------------------- the workshop
+function Campaign:Knows(recipe) return not recipe.foes or self.data.recipes[recipe.id] or false end
+
+-- Every weapon the crew owns, with who carries it.
+function Campaign:Weapons(recipe)
+	local list = {}
+	local function add(item, fighter)
+		if item and Data.items[item.key].slot == "weapon" and (not recipe or Champion.Fits(recipe, item)) then
+			list[#list + 1] = { item = item, fighter = fighter }
+		end
+	end
+	for _, fighter in ipairs(self.data.roster) do add(fighter.gear.weapon, fighter) end
+	for _, item in ipairs(self.data.stash) do add(item) end
+	return list
+end
+
+function Campaign:CanCraft(recipe, item)
+	if not self:Knows(recipe) then return false, "Recipe not found yet" end
+	if not Champion.Fits(recipe, item) then return false, "Doesn't fit this weapon" end
+	if (recipe.once and item.coating or not recipe.once and item.upgrade) == recipe.id then return false, "Already on it" end
+	if self.data.gold < recipe.cost then return false, "Not enough gold" end
+	return true
+end
+
+-- A new upgrade replaces the old one; a one-mission coating sits beside it.
+function Campaign:Craft(recipe, item)
+	if not self:CanCraft(recipe, item) then return false end
+	self.data.gold = self.data.gold - recipe.cost
+	item[recipe.once and "coating" or "upgrade"] = recipe.id
+	return true
+end
+
+-- What a won mission turns up: gear someone in the crew can use, and perhaps a recipe.
+function Campaign:Loot(threat, report)
+	if self.random(100) <= Champion.LOOT_CHANCE[threat.danger] then
+		local roll, tier = self.random(100), 1
+		for i, chance in ipairs(Champion.LOOT[threat.danger]) do
+			if roll <= chance then tier = i break end
+			roll = roll - chance
+		end
+		local list = {}
+		while #list == 0 and tier >= 1 do
+			for key, def in pairs(Data.items) do
+				if def.tier == tier then
+					local usable = not def.classes
+					for _, fighter in ipairs(self.data.roster) do usable = usable or def.classes[fighter.class] end
+					if usable then list[#list + 1] = key end
+				end
+			end
+			tier = tier - 1
+		end
+		if #list > 0 then
+			table.sort(list)
+			local item = self:Find(list[self.random(#list)])
+			report.item = item.key
+			self:News("Found: " .. Data.items[item.key].name .. ".", "good")
+		end
+	end
+	local foes, unknown = Data.zones[threat.zone].foes, {}
+	for _, recipe in ipairs(Data.recipes) do
+		if recipe.foes == foes and not self:Knows(recipe) then unknown[#unknown + 1] = recipe end
+	end
+	if #unknown > 0 and self.random(100) <= Champion.RECIPE_CHANCE then
+		local recipe = unknown[self.random(#unknown)]
+		self.data.recipes[recipe.id] = true
+		report.recipe = recipe.id
+		self:News("Recipe learned: " .. recipe.name .. " (" .. recipe.craft .. ").", "good")
+	end
+end
+
 ---------------------------------------------------------------- threats
 function Campaign:Threat(id)
 	for i, threat in ipairs(self.data.threats) do if threat.id == id then return threat, i end end
@@ -142,7 +278,7 @@ end
 
 -- danger 1..5 to enemy count and level.
 function Campaign.Force(danger)
-	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 1, 2, 3, 4 })[danger]
+	return ({ 4, 5, 5, 6, 6 })[danger], ({ 1, 2, 3, 4, 6 })[danger]
 end
 
 function Campaign.DreadFor(danger) return 8 + danger * 3 end
@@ -224,7 +360,12 @@ function Campaign:Launch(threatId, squad, look)
 		local fighter = self:Fighter(id)
 		local hp, aim = Campaign.Strength(fighter)
 		fighters[i] = { id = id, class = fighter.class, name = fighter.name, isPlayer = fighter.isPlayer,
-			maxHp = hp, aim = aim, display = look and look(fighter) or 0 }
+			maxHp = hp, aim = aim, display = look and look(fighter) or 0, talents = {}, gear = {} }
+		for id in pairs(fighter.talents) do fighters[i].talents[id] = true end
+		for slot, item in pairs(fighter.gear) do
+			fighters[i].gear[slot] = { key = item.key, upgrade = item.upgrade, coating = item.coating }
+			item.coating = nil -- used up by this mission
+		end
 	end
 	local zone = Data.zones[threat.zone]
 	local enemies, level = Campaign.Force(threat.danger)
@@ -255,6 +396,9 @@ function Campaign:Finish(battle)
 			if unit.dead then
 				for i, other in ipairs(data.roster) do if other == fighter then table.remove(data.roster, i) break end end
 				fighter.died, fighter.where, fighter.killer = data.day, zone, unit.killer or "the flames"
+				-- Their gear comes home only if somebody is left to carry it.
+				if won then for _, slot in ipairs(Champion.SLOTS) do self:Unequip(fighter, slot) end end
+				fighter.gear = {}
 				table.insert(data.fallen, 1, fighter)
 				report.fallen[#report.fallen + 1] = fighter.name
 				self:News(("%s fell in %s, slain by %s."):format(fighter.name, zone, fighter.killer), "bad")
@@ -274,6 +418,7 @@ function Campaign:Finish(battle)
 		report.gold, report.dread = threat.gold, -min(data.dread, 4 + threat.danger * 2)
 		data.gold = data.gold + report.gold
 		data.tally.won = data.tally.won + 1
+		self:Loot(threat, report)
 		self:News(("%s is safe again. %d gold earned."):format(zone, report.gold), "good")
 	else
 		report.dread = Campaign.DreadFor(threat.danger)

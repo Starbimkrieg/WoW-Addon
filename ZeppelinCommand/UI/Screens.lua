@@ -1,6 +1,6 @@
 -- Between battles: the world map, roster, recruiting and memorial.
 local _, ZC = ...
-local Data, Campaign, Guild, HUD = ZC.Data, ZC.Campaign, ZC.Guild, ZC.HUD
+local Data, Campaign, Guild, HUD, Champion = ZC.Data, ZC.Campaign, ZC.Guild, ZC.HUD, ZC.Champion
 local Screens = { page = "map", squad = {}, offset = 0 }
 ZC.Screens = Screens
 
@@ -61,7 +61,7 @@ function Screens:Create(window, game)
 
 	self.tabs, self.pages = {}, {}
 	local x = -16
-	for _, entry in ipairs({ { "memorial", "Memorial" }, { "recruit", "Recruit" }, { "roster", "Roster" }, { "map", "World Map" } }) do
+	for _, entry in ipairs({ { "memorial", "Memorial" }, { "workshop", "Workshop" }, { "recruit", "Recruit" }, { "roster", "Roster" }, { "map", "World Map" } }) do
 		local tab = HUD.Button(root, entry[2], 100, function() self:Open(entry[1]) end)
 		tab:SetPoint("TOPRIGHT", x, -10)
 		x = x - 104
@@ -70,13 +70,14 @@ function Screens:Create(window, game)
 
 	self:CreateMap(root)
 	self:CreateList(root)
+	self:CreateChampions(root)
 	self:CreateOver(root)
 	root:Hide()
 end
 
-function Screens:Open(page)
+function Screens:Open(page, pick, sub)
 	if self.flight then return end
-	self.page, self.offset, self.pick = page, 0, nil
+	self.page, self.offset, self.pick, self.sub, self.subOffset = page, 0, pick, sub, 0
 	self.armed = nil
 	if page == "recruit" or page == "roster" then Guild:Request() Guild:Scan() end
 	self:Refresh()
@@ -101,8 +102,12 @@ function Screens:Refresh()
 	self.dread.label:SetText("Dread " .. data.dread .. " / " .. Campaign.DREAD_MAX)
 	for page, tab in pairs(self.tabs) do tab:SetEnabled(page ~= self.page and not self.flight) end
 	self.mapPage:SetShown(self.page == "map")
-	self.listPage:SetShown(self.page ~= "map")
-	if self.page == "map" then self:RefreshMap() else self:RefreshList() end
+	self.listPage:SetShown(self.page ~= "map" and self.page ~= "workshop")
+	self.workPage:SetShown(self.page == "workshop")
+	local points = 0
+	for _, fighter in ipairs(data.roster) do points = points + self.campaign:Points(fighter) end
+	self.tabs.roster:SetText(points > 0 and ("Roster (+%d)"):format(points) or "Roster")
+	if self.page == "map" then self:RefreshMap() elseif self.page == "workshop" then self:RefreshWorkshop() else self:RefreshList() end
 	self.over:SetShown(data.over ~= nil)
 	if data.over then self:RefreshOver() end
 end
@@ -149,12 +154,12 @@ function Screens:CreateMap(root)
 	side.facts:SetPoint("TOPLEFT", 14, -56)
 	side.facts:SetWidth(272)
 	side.squadTitle = HUD.Text(side, "GameFontNormalSmall", GOLD)
-	side.squadTitle:SetPoint("TOPLEFT", 14, -142)
+	side.squadTitle:SetPoint("TOPLEFT", 14, -158)
 	side.rows = {}
 	for i = 1, Campaign.ROSTER_MAX do
 		local row = CreateFrame("Button", nil, side)
 		row:SetSize(276, 29)
-		row:SetPoint("TOPLEFT", 12, -158 - (i - 1) * 31)
+		row:SetPoint("TOPLEFT", 12, -174 - (i - 1) * 31)
 		row.back = row:CreateTexture(nil, "BACKGROUND")
 		row.back:SetAllPoints()
 		row.name = HUD.Text(row, "GameFontNormalSmall")
@@ -166,7 +171,10 @@ function Screens:CreateMap(root)
 		row.mark:SetSize(12, 12)
 		row.mark:SetPoint("LEFT", 7, 0)
 		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-		row:SetScript("OnClick", function() self:ToggleSquad(row.fighter) end)
+		if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+		row:SetScript("OnClick", function(_, button)
+			if button == "RightButton" and not self.flight then self:Open("roster", row.fighter, "gear") else self:ToggleSquad(row.fighter) end
+		end)
 		side.rows[i] = row
 	end
 	side.launch = HUD.Button(side, "Launch", 150, function() self:Launch() end)
@@ -282,11 +290,16 @@ function Screens:RefreshMap()
 	local threat = self.threat and campaign:Threat(self.threat)
 	if threat then
 		local zone, enemies = Data.zones[threat.zone], Campaign.Force(threat.danger)
+		local lessons = {}
+		for _, recipe in ipairs(Data.recipes) do
+			if recipe.foes == zone.foes and not campaign:Knows(recipe) then lessons[#lessons + 1] = recipe.name end
+		end
 		side.title:SetText(threat.title)
 		side.zone:SetText(zone.zone)
-		side.facts:SetText(("Foes: about %d %s %s\nDanger: %s\nReward: %d gold\nFlight: %d %s\nIf ignored for %d more %s: Dread +%d"):format(
+		side.facts:SetText(("Foes: about %d %s %s\nDanger: %s\nReward: %d gold\nFlight: %d %s\nIf ignored for %d more %s: Dread +%d\n%s"):format(
 			enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural, DANGER_NAMES[threat.danger], threat.gold,
-			threat.travel, threat.travel == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)))
+			threat.travel, threat.travel == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger),
+			#lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here"))
 	else
 		side.title:SetText("All quiet")
 		side.zone:SetText("")
@@ -298,7 +311,7 @@ function Screens:RefreshMap()
 		local fighter = campaign:Fighter(self.squad[i])
 		if not fighter or fighter.recovering > 0 then table.remove(self.squad, i) end
 	end
-	side.squadTitle:SetText(("Squad %d / %d   (click to choose)"):format(#self.squad, Campaign.SQUAD_MAX))
+	side.squadTitle:SetText(("Squad %d / %d   (click to choose, right-click for gear)"):format(#self.squad, Campaign.SQUAD_MAX))
 	for i, row in ipairs(side.rows) do
 		local fighter = data.roster[i]
 		row:SetShown(fighter ~= nil)
@@ -423,7 +436,7 @@ function Screens:CreateList(root)
 	card.stats:SetPoint("BOTTOM", 0, 138)
 	card.stats:SetWidth(370)
 	card.icons = {}
-	for i = 1, 4 do
+	for i = 1, 7 do
 		local icon = CreateFrame("Button", nil, card)
 		icon:SetSize(40, 40)
 		icon.art = icon:CreateTexture(nil, "ARTWORK")
@@ -575,6 +588,18 @@ function Screens:RefreshList()
 	local person = self.pick
 	self:ShowModel(person)
 	card.action:SetShown(recruiting or self.page == "memorial")
+	local growing = self.page == "roster" and person ~= nil
+	local sub = growing and self.sub or nil
+	card.talents:SetShown(growing)
+	card.gear:SetShown(growing)
+	if growing then
+		local points = self.campaign:Points(person)
+		card.talents:SetText(sub == "talents" and "Back to the crew" or points > 0 and ("Talents (+%d)"):format(points) or "Talents")
+		card.gear:SetText(sub == "gear" and "Back to the crew" or "Gear")
+	end
+	list:SetShown(sub == nil)
+	self.talentPanel:SetShown(sub == "talents")
+	self.gearPanel:SetShown(sub == "gear")
 	card.why:SetText("")
 	for _, icon in ipairs(card.icons) do icon:Hide() end
 	if person then
@@ -583,16 +608,20 @@ function Screens:RefreshList()
 		card.name:SetTextColor(classColor(person.class))
 		card.line:SetText(describe(person))
 		local hp, aim, level = Campaign.Strength({ class = person.class, xp = person.xp or 0 })
-		local stats = ("Health %d     Aim %d     Move %d     Armor %d     Dodge %d"):format(hp, aim, def.move, def.armor, def.dodge)
+		if person.talents then hp, aim = Campaign.Strength(person) end
+		local bonus = Champion.Bonus(person)
+		local stats = ("Health %d     Aim %d     Move %d     Armor %d     Dodge %d     Crit %d"):format(hp, aim, def.move + (bonus.move or 0),
+			def.armor + (bonus.armor or 0), def.dodge + (bonus.dodge or 0), def.crit + (bonus.crit or 0))
 		if person.xp then
 			local needed = Campaign.LEVELS[level + 1]
 			stats = stats .. ("\nLevel %d     Experience %d%s"):format(level, person.xp, needed and " / " .. needed or "")
 		end
 		card.stats:SetText(stats)
-		local shown = math.min(4, #def.abilities - 2)
+		local abilities, kit = Champion.Kit(person.class, person)
+		local shown = math.min(#card.icons, #abilities - 2)
 		for i = 1, shown do
 			local icon = card.icons[i]
-			icon.ability = Data.abilities[def.abilities[i]]
+			icon.ability = kit[abilities[i]]
 			icon.art:SetTexture("Interface\\Icons\\" .. icon.ability.icon)
 			icon:ClearAllPoints()
 			icon:SetPoint("BOTTOM", (i - (shown + 1) / 2) * 48, 84)
@@ -613,6 +642,7 @@ function Screens:RefreshList()
 		card.action:SetEnabled(true)
 		card.action:SetText(self.armed and "Really? This erases everything" or "Abandon this campaign")
 	end
+	if sub == "talents" then self:RefreshTalents() elseif sub == "gear" then self:RefreshGear() end
 end
 
 function Screens:Act()

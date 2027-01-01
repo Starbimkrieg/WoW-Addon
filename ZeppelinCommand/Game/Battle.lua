@@ -51,6 +51,7 @@ function Battle.New(options)
 		unit.hp = fighter.hp or unit.maxHp
 		unit.aim = fighter.aim or unit.aim
 		unit.kills = 0
+		ZC.Champion.Enter(unit, fighter)
 	end
 
 	local seen, level = {}, options.level or 1
@@ -82,7 +83,7 @@ function Battle:Save()
 	for i, unit in ipairs(self.units) do
 		local copy = {}
 		for key, value in pairs(unit) do
-			if key ~= "def" and key ~= "abilities" then copy[key] = value end
+			if key ~= "def" and key ~= "abilities" and key ~= "kit" then copy[key] = value end
 		end
 		saved.units[i] = copy
 	end
@@ -125,11 +126,13 @@ function Battle.Restore(saved, random)
 		for key, value in pairs(copy) do unit[key] = value end
 		unit.def = Data.fighters[unit.type]
 		unit.abilities = unit.def.abilities
+		if unit.side == "player" then ZC.Champion.Equip(unit) end
 		self.units[i] = unit
 	end
 	self.traps = {}
 	for key, trap in pairs(saved.traps) do
-		self.traps[key] = { x = trap.x, y = trap.y, side = trap.side, ability = Data.abilities[trap.ability], owner = self.units[trap.owner] }
+		local owner = self.units[trap.owner]
+		self.traps[key] = { x = trap.x, y = trap.y, side = trap.side, ability = self:Ability(owner, trap.ability), owner = owner }
 	end
 	return self
 end
@@ -198,6 +201,11 @@ function Battle:AddUnit(id, side, x, y)
 end
 
 ---------------------------------------------------------------- queries
+-- An ability as this unit uses it: talents and gear change the numbers.
+function Battle:Ability(unit, id)
+	return unit.kit and unit.kit[id] or Data.abilities[id]
+end
+
 function Battle:Emit(event)
 	self.events[#self.events + 1] = event
 	return event
@@ -247,7 +255,7 @@ function Battle:Reach(unit, actions)
 end
 
 function Battle:Usable(unit, id)
-	local ability = Data.abilities[id]
+	local ability = self:Ability(unit, id)
 	if unit.dead or self.over or unit.side ~= self.side then return false, "Not your turn" end
 	if unit.ap < ability.cost then
 		return false, ability.cost == 2 and unit.ap == 1 and "Needs both actions" or "No actions left"
@@ -264,7 +272,7 @@ function Battle:CanTarget(unit, ability, target, x, y)
 		if target.side == unit.side or not target.visible then return false end
 	elseif ability.kind == "heal" or ability.kind == "shield" then
 		if target.side ~= unit.side then return false end
-		if ability.kind == "heal" and target.hp >= target.maxHp then return false end
+		if ability.kind == "heal" and (target.hp >= target.maxHp or target.status.mortal) then return false end
 	else
 		return false
 	end
@@ -288,6 +296,7 @@ end
 -- Closest free tile next to the target that a charge can reach.
 function Battle:ChargeTile(unit, ability, target)
 	if not self:Sees(unit, target) then return nil end
+	if ability.leaping then return self:LeapTile(unit, ability, target) end
 	local nodes = Rules.Flood(self.map, unit.x, unit.y, ability.range, function(x, y)
 		local blocker = self:UnitAt(x, y)
 		if not blocker or blocker == unit then return nil end
@@ -305,6 +314,24 @@ function Battle:ChargeTile(unit, ability, target)
 		end
 	end
 	if best then return best, nodes end
+end
+
+-- Where a leap comes down: the free tile next to the target that is closest to the leaper.
+function Battle:LeapTile(unit, ability, target)
+	if Rules.Range(unit.x, unit.y, target.x, target.y) > ability.range then return nil end
+	local best, bestDistance
+	local ground = Rules.Tile(self.map, target.x, target.y).height
+	for x = target.x - 1, target.x + 1 do
+		for y = target.y - 1, target.y + 1 do
+			local tile = Rules.Tile(self.map, x, y)
+			local blocker = tile and self:UnitAt(x, y)
+			if tile and not tile.object and abs(tile.height - ground) <= 1 and (not blocker or blocker == unit or not blocker.visible) then
+				local distance = Rules.Distance(unit.x, unit.y, x, y) + (tile.fire and 3 or 0)
+				if not best or distance < bestDistance then best, bestDistance = { x = x, y = y }, distance end
+			end
+		end
+	end
+	return best
 end
 
 -- Kegs can be shot directly; they never dodge.
@@ -404,6 +431,7 @@ function Battle:Hurt(target, amount, info)
 		if killer and killer.side ~= target.side then
 			killer.kills = (killer.kills or 0) + 1
 			target.killer = killer.name
+			if killer.perks and killer.perks.killheal and not killer.dead then self:Mend(killer, killer.perks.killheal) end
 		end
 		if target.side == "enemy" then self.stats.kills = self.stats.kills + 1 end
 		self:Emit({ type = "death", unit = target, x = target.x, y = target.y, visible = target.visible })
@@ -414,12 +442,52 @@ function Battle:Hurt(target, amount, info)
 		end
 	else
 		if target.side == "enemy" and not target.awake then self:WakePod(target.pod, target) end
-		if target.def.enrages and not target.enraged and target.hp <= target.maxHp / 2 then
+		if (target.def.enrages or target.perks and target.perks.enrages) and not target.enraged and target.hp <= target.maxHp / 2 then
 			target.enraged = true
 			target.move = target.move + 2
 			self:Emit({ type = "status", unit = target, text = "Enraged!", visible = target.visible })
 			self:Log(target.name .. " flies into a rage: more damage, more speed.", "warn")
 		end
+	end
+end
+
+function Battle:Mend(target, amount)
+	amount = min(target.maxHp - target.hp, amount)
+	if target.dead or target.status.mortal or amount <= 0 then return 0 end
+	target.hp = target.hp + amount
+	self:Emit({ type = "heal", unit = target, amount = amount, hp = target.hp, visible = target.visible })
+	return amount
+end
+
+-- A healing spell landing on someone, with whatever the healer's talents add.
+function Battle:Heal(healer, target, ability, less)
+	local amount = self:Mend(target, max(1, self:Roll(ability.damage) - (less or 0)))
+	self:Log(("%s heals %s for %d."):format(healer.name, target.name, amount))
+	if healer.perks and healer.perks.ward then target.status.bulwark = true end
+	if ability.hot then target.status.hot, target.hotAmount = ability.hot[1], ability.hot[2] end
+end
+
+-- The next one a chain leaps to: closest first, each only once.
+function Battle:NextLink(last, ability, used, fits)
+	local best, bestDistance
+	for _, unit in ipairs(self.units) do
+		local distance = Rules.Distance(last.x, last.y, unit.x, unit.y)
+		if not unit.dead and not used[unit] and distance <= ability.leap + 0.5 and fits(unit) and (not best or distance < bestDistance) then
+			best, bestDistance = unit, distance
+		end
+	end
+	return best
+end
+
+function Battle:Chain(unit, first, ability, fits, land)
+	local used, last = { [first] = true }, first
+	for jump = 1, ability.jumps do
+		local link = self:NextLink(last, ability, used, fits)
+		if not link then return end
+		used[link] = true
+		self:Emit({ type = "arc", ability = ability, hit = true, x = last.x, y = last.y, tx = link.x, ty = link.y, visible = true })
+		land(link, jump)
+		last = link
 	end
 end
 
@@ -478,12 +546,35 @@ function Battle:Resolve(attacker, target, ability, reaction)
 	})
 	local verb = reaction and " (reaction)" or ""
 	if hit then
-		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0)
+		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0) + (target.status.storm and 2 or 0)
 		if crit then amount = floor(amount * 1.5 + 0.5) end
 		self:Log(("%s%s hits %s%s (%d%%)."):format(
 			attacker.name, verb, target.name, crit and " critically" or "", odds.chance))
+		local before = target.hp
 		self:Hurt(target, amount, { crit = crit })
+		if ability.leech and not attacker.dead then self:Mend(attacker, max(1, floor((before - target.hp) * ability.leech + 0.5))) end
+		if ability.rush and target.dead then
+			attacker.ap = 1
+			self:Emit({ type = "status", unit = attacker, text = "Bloodthirst!", visible = attacker.visible })
+		end
+		local perks = attacker.perks or {}
 		if not target.dead then
+			if ability.storm then
+				target.status.storm = ability.storm
+				self:Emit({ type = "status", unit = target, text = "Charged", visible = target.visible })
+			end
+			if ability.mortal then
+				target.status.mortal = ability.mortal
+				self:Emit({ type = "status", unit = target, text = "Mortal wound", visible = target.visible })
+			end
+			if perks.burn and not target.status.dot and not ability.dot then
+				target.status.dot, target.dotDamage, target.dotOwner = 2, 1, attacker.id
+				self:Emit({ type = "status", unit = target, text = "Burning", visible = target.visible })
+			end
+			if perks.icy and not ability.chill and self.random(100) <= perks.icy then
+				target.status.chill = 1
+				self:Emit({ type = "status", unit = target, text = "Chilled", visible = target.visible })
+			end
 			if ability.chill then
 				target.status.chill = ability.chill
 				self:Emit({ type = "status", unit = target, text = "Chilled", visible = target.visible })
@@ -538,7 +629,7 @@ end
 
 -- One entry point for every ability. target: unit. x, y: tile. Returns true if it happened.
 function Battle:Use(unit, id, target, x, y)
-	local ability = Data.abilities[id]
+	local ability = self:Ability(unit, id)
 	if not self:Usable(unit, id) then return false end
 	local kind = ability.kind
 	self.credit = unit
@@ -552,12 +643,25 @@ function Battle:Use(unit, id, target, x, y)
 	elseif kind == "attack" then
 		if not target or not self:CanTarget(unit, ability, target) then return false end
 		self:Spend(unit, ability)
-		self:Resolve(unit, target, ability)
+		local hit = self:Resolve(unit, target, ability)
+		if hit and ability.jumps then
+			self:Chain(unit, target, ability, function(link) return link.side ~= unit.side and link.visible end, function(link, jump)
+				self:Hurt(link, max(1, self:Roll(ability.damage) - jump))
+			end)
+		end
 	elseif kind == "charge" then
 		if not target or not self:CanTarget(unit, ability, target) then return false end
 		local tile, nodes = self:ChargeTile(unit, ability, target)
 		self:Spend(unit, ability)
-		self:Walk(unit, Rules.Path(nodes, tile.x, tile.y))
+		if ability.leaping then
+			self:Emit({ type = "blink", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = tile.x, ty = tile.y })
+			unit.x, unit.y = tile.x, tile.y
+			self:Separate(unit) -- someone unseen may already be crouching there
+			self:UpdateSight()
+			self:Scorch(unit)
+		else
+			self:Walk(unit, Rules.Path(nodes, tile.x, tile.y))
+		end
 		if not unit.dead and not target.dead
 			and max(abs(unit.x - target.x), abs(unit.y - target.y)) == 1 then
 			self:Resolve(unit, target, ability)
@@ -588,10 +692,11 @@ function Battle:Use(unit, id, target, x, y)
 		self:Emit({ type = "cast", unit = unit, target = target, ability = ability, x = unit.x, y = unit.y,
 			tx = target.x, ty = target.y, visible = unit.visible })
 		if kind == "heal" then
-			local amount = min(target.maxHp - target.hp, self:Roll(ability.damage))
-			target.hp = target.hp + amount
-			self:Emit({ type = "heal", unit = target, amount = amount, hp = target.hp, visible = target.visible })
-			self:Log(("%s heals %s for %d."):format(unit.name, target.name, amount))
+			self:Heal(unit, target, ability)
+			if ability.jumps then
+				self:Chain(unit, target, ability, function(link) return link.side == unit.side and link.hp < link.maxHp and not link.status.mortal end,
+					function(link, jump) self:Heal(unit, link, ability, jump) end)
+			end
 		else
 			target.absorb = ability.amount
 			self:Emit({ type = "shield", unit = target, absorb = target.absorb, visible = target.visible })
@@ -599,7 +704,9 @@ function Battle:Use(unit, id, target, x, y)
 		end
 	elseif kind == "self" then
 		self:Spend(unit, ability)
-		if id == "overwatch" then
+		if ability.nova then
+			self:Nova(unit, ability)
+		elseif id == "overwatch" then
 			unit.status.overwatch = true
 		elseif id == "hunker" then
 			unit.status.hunker = true
@@ -608,7 +715,7 @@ function Battle:Use(unit, id, target, x, y)
 		elseif id == "taunt" then
 			unit.status.bulwark = true
 			for _, enemy in ipairs(self:Living(other(unit.side))) do
-				if enemy.visible and Rules.Range(unit.x, unit.y, enemy.x, enemy.y) <= 6 then
+				if enemy.visible and Rules.Range(unit.x, unit.y, enemy.x, enemy.y) <= ability.reach then
 					enemy.status.taunt = unit.id
 					self:Emit({ type = "status", unit = enemy, text = "Taunted", visible = true })
 				end
@@ -620,6 +727,21 @@ function Battle:Use(unit, id, target, x, y)
 	end
 	self:CheckEnd()
 	return true
+end
+
+-- Strikes every visible enemy, or heals every ally, within reach.
+function Battle:Nova(unit, ability)
+	self:Log(unit.name .. " calls down " .. ability.name .. ".")
+	for _, target in ipairs(self:Living(ability.nova == "ally" and unit.side or other(unit.side))) do
+		if Rules.Range(unit.x, unit.y, target.x, target.y) <= ability.range and not target.dead then
+			if ability.nova == "ally" then
+				if target.hp < target.maxHp and not target.status.mortal then self:Heal(unit, target, ability) end
+			elseif target.visible and self:Sees(unit, target) then
+				self:Emit({ type = "flash", x = target.x, y = target.y, ability = ability })
+				self:Hurt(target, self:Roll(ability.damage))
+			end
+		end
+	end
 end
 
 ---------------------------------------------------------------- movement
@@ -647,7 +769,7 @@ end
 function Battle:React(mover)
 	for _, watcher in ipairs(self:Living(other(mover.side))) do
 		if watcher.status.overwatch and not mover.dead then
-			local ability = Data.abilities[watcher.basic]
+			local ability = self:Ability(watcher, watcher.basic)
 			if (watcher.side == "enemy" or mover.visible) and self:CanTarget(watcher, ability, mover) then
 				watcher.status.overwatch = nil
 				self:Resolve(watcher, mover, ability, true)
@@ -768,6 +890,11 @@ function Battle:BeginSide(side)
 			self.credit = self.units[unit.dotOwner]
 			self:Hurt(unit, unit.dotDamage, { pure = true })
 		end
+		if unit.status.hot then
+			unit.status.hot = unit.status.hot > 1 and unit.status.hot - 1 or nil
+			self:Mend(unit, unit.hotAmount)
+		end
+		if unit.perks and unit.perks.regen then self:Mend(unit, unit.perks.regen) end
 		self:Scorch(unit)
 	end
 	self:UpdateSight()
@@ -778,7 +905,7 @@ function Battle:EndSide()
 	if self.over then return end
 	for _, unit in ipairs(self:Living(self.side)) do
 		unit.ap = 0
-		for _, name in ipairs({ "chill", "daze", "root" }) do
+		for _, name in ipairs({ "chill", "daze", "root", "storm", "mortal" }) do
 			local left = unit.status[name]
 			if left then unit.status[name] = left > 1 and left - 1 or nil end
 		end

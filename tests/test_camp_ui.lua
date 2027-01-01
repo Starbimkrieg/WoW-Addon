@@ -62,6 +62,50 @@ press(Screens.tabs.roster)
 press(Screens.tabs.memorial)
 press(Screens.tabs.map)
 
+-- talents, gear and the workshop
+local smith = data.roster[2]
+assert(smith.class == "warrior")
+smith.xp = 46
+data.gold = 500
+local sword, robe = Game.campaign:Find("dalrend"), Game.campaign:Find("arugal")
+for _ = 1, 9 do Game.campaign:Find("stopwatch") end
+Screens:Refresh()
+assert(Screens.tabs.roster.label.text == "Roster (+5)")
+Screens.side.rows[2].scripts.OnClick(Screens.side.rows[2], "RightButton")
+assert(Screens.page == "roster" and Screens.pick == smith and Screens.sub == "gear")
+press(Screens.gearPanel.rows[1])
+assert(smith.gear.weapon == sword)
+MOCK.tick(ZC, 1)
+Screens.gearPanel.scripts.OnMouseWheel(Screens.gearPanel, -1)
+assert(Screens.subOffset == 1)
+press(Screens.gearPanel.rows[1])
+assert(smith.gear.trinket and #data.stash == 9)
+press(Screens.gearPanel.slots[3])
+assert(not smith.gear.trinket and #data.stash == 10)
+Screens.gearPanel.scripts.OnMouseWheel(Screens.gearPanel, -5)
+press(Screens.gearPanel.rows[7].sell)
+assert(data.gold == 515 and #data.stash == 9)
+press(Screens.card.talents)
+local arms = Screens.talentPanel.trees[1].nodes
+press(arms[5]) assert(not smith.talents.mortal_strike, "locked")
+arms[1].scripts.OnEnter(arms[1])
+for i = 1, 5 do press(arms[i]) end
+assert(smith.talents.mortal_strike and Game.campaign:Points(smith) == 0)
+Screens.pick = data.roster[1] Screens:Refresh() -- a mage has no trees yet
+MOCK.dump()
+press(Screens.card.talents)
+assert(not Screens.list.hidden)
+press(Screens.tabs.workshop)
+assert(Screens.recipeRows[4].disabled, "not learned")
+press(Screens.recipeRows[1])
+press(Screens.bench.rows[1])
+press(Screens.bench.craft)
+assert(sword.coating == "sharpening" and data.gold == 500 and Screens.bench.craft.disabled)
+press(Screens.recipeRows[2])
+data.stash = {}
+press(Screens.tabs.map)
+data.gold = 100
+
 local function mission()
 	for _, row in ipairs(Screens.side.rows) do
 		if not row.hidden and row.fighter.recovering == 0 and not Screens:InSquad(row.fighter.id) and #Screens.squad < 4 then press(row) end

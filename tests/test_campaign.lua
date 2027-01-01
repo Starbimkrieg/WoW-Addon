@@ -1,6 +1,6 @@
 -- Campaign rules, saving, and whole campaigns played by the scripted player.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Battle", "AI", "Campaign" }) do
+for _, file in ipairs({ "Rules", "Data", "Champion", "Battle", "AI", "Campaign" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign
@@ -90,7 +90,7 @@ eq(Campaign.Load({ version = 99 }), nil)
 -- whole campaigns
 local classes = { "warrior", "hunter", "mage", "priest", "paladin", "rogue", "shaman", "warlock", "druid" }
 local days, won, lost, dead, lasted = 0, 0, 0, 0, 0
-local games = 16
+local games, learned, capstones, crafted = 16, 0, 0, 0
 for seed = 1, games do
 	math.randomseed(seed)
 	local g = Campaign.New({ faction = "Alliance", player = { name = "Me", class = classes[seed % 9 + 1] } })
@@ -99,6 +99,28 @@ for seed = 1, games do
 		while #g.data.roster < 7 do
 			n = n + 1
 			if not g:Hire({ name = "Recruit" .. n, class = classes[math.random(9)] }) then break end
+		end
+		for _, f in ipairs(g.data.roster) do
+			while g:Points(f) > 0 do
+				local open = {}
+				for _, tree in ipairs(Data.talents[f.class] or {}) do for _, t in ipairs(tree) do if g:CanLearn(f, t.id) then open[#open + 1] = t end end end
+				table.sort(open, function(a, b) if a.row ~= b.row then return a.row > b.row end return a.id < b.id end)
+				assert(g:Learn(f, open[1].id))
+				learned = learned + 1
+				if open[1].row == 3 then capstones = capstones + 1 end
+			end
+			for i = #g.data.stash, 1, -1 do
+				local item = g.data.stash[i]
+				local slot = Data.items[item.key].slot
+				if ZC.Champion.CanWear(f.class, item) and (not f.gear[slot] or Data.items[f.gear[slot].key].tier < Data.items[item.key].tier) then
+					assert(g:Equip(f, item))
+					break
+				end
+			end
+		end
+		if g.data.gold > 200 then
+			local recipe = Data.recipes[math.random(#Data.recipes)]
+			for _, entry in ipairs(g:Weapons(recipe)) do if g:Craft(recipe, entry.item) then crafted = crafted + 1 break end end
 		end
 		local ready = g:Ready()
 		table.sort(ready, function(a, b) if a.xp ~= b.xp then return a.xp > b.xp end return a.id < b.id end)
@@ -124,3 +146,43 @@ for seed = 1, games do
 end
 print(("      campaigns: %.0f days, %.1f won, %.1f lost, %.1f fallen each; %d/%d alive at day 60"):format(
 	days / games, won / games, lost / games, dead / games, lasted, games))
+
+print(("      per campaign: %.1f talents, %.1f capstones, %.1f crafts"):format(learned / games, capstones / games, crafted / games))
+
+-- gear through a mission: coatings are spent, the dead's gear comes home only after a win
+for _, result in ipairs({ "victory", "defeat" }) do
+	math.randomseed(2)
+	local g = Campaign.New({ player = { name = "Me", class = "warrior" } })
+	g.data.gold = 1000
+	local mate = g:Hire({ name = "Sham", class = "shaman" })
+	local sword, staff = g:Find("dalrend"), g:Find("headmaster")
+	assert(not g:Equip(mate, sword) and g:Equip(g.data.roster[1], sword) and g:Equip(mate, staff))
+	eq(#g.data.stash, 0)
+	assert(g:Craft(ZC.Champion.Recipe.sharpening, sword) and not g:Craft(ZC.Champion.Recipe.sharpening, staff))
+	assert(not g:Craft(ZC.Champion.Recipe.crusader, sword), "unknown recipe")
+	g.data.recipes.crusader = true
+	assert(g:Craft(ZC.Champion.Recipe.crusader, sword) and sword.upgrade == "crusader")
+	eq(g.data.gold, 1000 - 50 - 15 - 110)
+	local fight = g:Launch(g.data.threats[1].id, { 1, mate.id })
+	eq(sword.coating, nil, "used up")
+	eq(fight:Ability(fight.units[1], "heroic_strike").damage[1], 4 + 1 + 1, "sword and stone")
+	eq(fight.units[1].crit, 10 + 8)
+	local copy = Battle.Restore(disk(fight:Save()))
+	eq(copy:Ability(copy.units[1], "heroic_strike").damage[1], 6, "after a logout")
+	eq(copy.units[1].crit, 18)
+	fight.units[1].dead, fight.units[1].hp, fight.over = true, 0, result
+	if result == "defeat" then fight.units[2].dead = true end
+	g:Finish(fight)
+	local kept = false
+	for _, item in ipairs(g.data.stash) do kept = kept or item == sword end
+	eq(kept, result == "victory", result)
+end
+
+-- an old save without gear still loads
+local old = disk(Campaign.New({ player = { name = "Me", class = "druid" } }).data)
+old.stash, old.recipes, old.nextItem, old.roster[1].talents, old.roster[1].gear = nil, nil, nil, nil, nil
+old = Campaign.Load(old)
+old.data.roster[1].xp = 12
+eq(old:Points(old.data.roster[1]), 2)
+assert(not old:Learn(old.data.roster[1], "starfall") and not old:Learn(old.data.roster[1], "vengeance") and old:Learn(old.data.roster[1], "imp_wrath") and old:Learn(old.data.roster[1], "vengeance"))
+eq(old:Points(old.data.roster[1]), 0)

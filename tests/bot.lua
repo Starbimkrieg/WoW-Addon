@@ -22,7 +22,7 @@ local function play(u, b)
 		local acted = false
 		local bestId, bestTarget, bestValue, bx, by
 		for _, id in ipairs(u.abilities) do
-			local a = Data.abilities[id]
+			local a = b:Ability(u, id)
 			if b:Usable(u, id) then
 				for _, t in ipairs(b:Targets(u, a)) do
 					local value
@@ -49,7 +49,7 @@ local function play(u, b)
 				if n.stop and n.from then
 					local near = 99
 					for _, e in ipairs(b:Living("enemy")) do near = math.min(near, Rules.Distance(n.x, n.y, e.x, e.y)) end
-					local s = -math.abs(near - (Data.abilities[u.basic].melee and 1 or 5)) + (Rules.HasAnyCover(b.map, n.x, n.y) and 3 or 0) + math.random()
+					local s = -math.abs(near - (b:Ability(u, u.basic).melee and 1 or 5)) + (Rules.HasAnyCover(b.map, n.x, n.y) and 3 or 0) + math.random()
 					if not score or s > score then choice, score = n, s end
 				end
 			end
