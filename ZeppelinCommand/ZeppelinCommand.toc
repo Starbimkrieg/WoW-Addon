@@ -2,7 +2,7 @@
 ## Title: Zeppelin Command
 ## Notes: Lead your guildies by zeppelin in turn-based battles, for flights and dungeon queues. Type /zc to play.
 ## Author: Starbimkrieg
-## Version: 0.5.0
+## Version: 0.5.1
 ## IconTexture: Interface\Icons\INV_Misc_Bomb_04
 ## SavedVariables: ZeppelinCommandDB
 ## SavedVariablesPerCharacter: ZeppelinCommandCharDB

@@ -19,7 +19,7 @@ local FURNITURE = {
 	dock = { { 9, 2, "keg", 1 } },
 	scrying = { { 1, 6, "orb", 1 } },
 	totems = { { 5, 8, "totem", 1 } },
-	soulwell = { { 7, 8, "soulwell", 1 } },
+	blessings = { { 7, 8, "soulwell", 1 } },
 	warroom = { { 7, 2, "wartable", 1 } },
 }
 -- Places for the crew: { x, y, look at x, y, pose }. The first is yours.
@@ -80,13 +80,15 @@ function Screens:HallCrew()
 end
 
 function Screens:AimHall()
+	Camera.zoom = 1
 	Camera:Calibrate(Units.probe)
 	Camera:Fit()
 	Camera.distance = Camera.distance * 1.17
 	-- Slide the room to the left of the panel, and down into the free space.
 	local aside, down = PANEL / 2 * Camera.distance / Camera.kx, 34 * Camera.distance / Camera.ky
-	Camera.focus.x = Camera.focus.x + Camera.right[1] * aside + Camera.forwardX * down
-	Camera.focus.y = Camera.focus.y + Camera.right[2] * aside + Camera.forwardY * down
+	local slide = { x = Camera.right[1] * aside + Camera.forwardX * down, y = Camera.right[2] * aside + Camera.forwardY * down }
+	Camera.focus.x, Camera.focus.y = Camera.focus.x + slide.x, Camera.focus.y + slide.y
+	Camera.home, Camera.slide = { x = Camera.focus.x, y = Camera.focus.y }, slide
 	Camera:Update()
 end
 
@@ -124,6 +126,7 @@ end
 function Screens:LeaveHall()
 	if not self.hallKey then return end
 	self.hallKey, self.recheck, self.pointed = nil, nil, nil
+	self.game.press, Camera.slide = nil, nil
 	Units:Clear()
 	Units.peaceful = nil
 	Board:SetCursor()
@@ -145,19 +148,27 @@ function Screens:PlaceNames()
 		label:SetText(fighter.name .. (fighter.recovering > 0 and ("\n|cffff8866hurt, %dd|r"):format(fighter.recovering)
 			or points > 0 and ("\n|cff66ff66+%d %s|r"):format(points, points == 1 and "point" or "points") or ""))
 		label:SetTextColor(unpack(Units:Color(view.unit)))
-		label:Show()
+		-- Nobody's name hangs outside the room's part of the window.
+		local w, h = self.hallPage:GetSize()
+		label:SetShown(head[1] > 30 and head[1] < w - PANEL - 20 and head[2] > 20 and head[2] < h - 50)
 	end
 	for extra = i + 1, #self.names do self.names[extra]:Hide() end
 end
 
 ---------------------------------------------------------------- the page
 function Screens:CreateHall(root)
-	local page = CreateFrame("Button", nil, root)
+	local page = CreateFrame("Frame", nil, root)
+	page:EnableMouse(true)
 	page:SetAllPoints()
 	page:SetFrameLevel(root:GetFrameLevel() + 1)
 	self.hallPage = page
-	page:SetScript("OnClick", function()
-		if self.pointed then self:Open("roster", self.pointed) end
+	page:EnableMouseWheel(true)
+	page:SetScript("OnMouseWheel", function(_, delta) self.game:Zoom(delta) end)
+	page:SetScript("OnMouseDown", function(_, which) self.game:MouseDown(which) end)
+	page:SetScript("OnMouseUp", function(_, which)
+		local press = self.game.press
+		self.game.press = nil
+		if press and not press.dragged and which == "LeftButton" and self.pointed then self:Open("roster", self.pointed) end
 	end)
 	self.names = {}
 	for i = 1, Campaign.ROSTER_MAX do self.names[i] = HUD.Text(page, "GameFontNormalSmall", nil, "CENTER") end
@@ -199,7 +210,7 @@ function Screens:CreateHall(root)
 	end
 	page.hint = HUD.Text(page, "GameFontHighlightSmall", GREY)
 	page.hint:SetPoint("BOTTOMLEFT", 20, 54)
-	page.hint:SetText("Click a fighter for talents and gear.")
+	page.hint:SetText("Click a fighter for talents and gear. Drag to move, wheel to zoom.")
 	page:Hide()
 end
 
@@ -235,6 +246,7 @@ function Screens:UpdateHall(elapsed)
 			self:PlaceNames()
 		end
 	end
+	self.game:Drag()
 	Board:Animate(elapsed)
 	Units:Animate(elapsed)
 	-- Somebody says something now and then.
@@ -293,21 +305,20 @@ local CHOICES = {
 			for _, b in ipairs(c:Blessings(squad)) do out[#out + 1] = { name = b.name, text = b.text, icon = b.icon, value = b.class, color = classColor(b.class) } end
 			return out
 		end },
-	{ id = "soulstone", title = "Soulstone", icon = "Spell_Shadow_SoulGem", locked = "Build the Soulwell to form a Soulstone.",
-		open = function(c) return c:Level("soulwell") > 0 end,
+	-- Only there while the warlock's blessing is the one chosen.
+	{ id = "soulstone", title = "Soulstone", icon = "Spell_Shadow_SoulGem", locked = "",
+		open = function() return true end,
 		now = function(c, squad)
-			if not c:SoulReady() then return { name = ("%d days"):format(c.data.soulWait) } end
 			local f = c:Soulstone(squad)
 			return f and { name = f.name }
 		end,
 		list = function(c, squad)
-			if not c:SoulReady() then return {} end
 			local out = {}
+			if not c:Soulstone(squad) then return out end
 			for _, id in ipairs(squad) do
 				local f = c:Fighter(id)
 				out[#out + 1] = { name = f.name, text = "Survives one deadly blow.", icon = "Spell_Shadow_SoulGem", value = id, color = classColor(f.class) }
 			end
-			if #out > 0 then out[#out + 1] = { name = "Nobody", text = "Save it for later.", icon = "Spell_Shadow_SoulGem" } end
 			return out
 		end },
 }
@@ -340,7 +351,6 @@ function Screens:CreateChoices(side)
 			GameTooltip:SetOwner(button, "ANCHOR_TOP")
 			GameTooltip:AddLine(choice.title, 1, 0.82, 0)
 			if not choice.open(campaign) then GameTooltip:AddLine(choice.locked, 1, 0.6, 0.4, true)
-			elseif choice.id == "soulstone" and not campaign:SoulReady() then GameTooltip:AddLine("A new one is forming.", 1, 1, 1, true)
 			else
 				if picked then GameTooltip:AddLine(picked.name, 1, 1, 1) end
 				GameTooltip:AddLine(#choice.list(campaign, self.squad) > 0 and "Click to choose." or "Choose a squad first.", 0.6, 0.6, 0.6)
@@ -417,6 +427,7 @@ function Screens:RefreshChoices()
 		local choice = button.choice
 		local open = choice.open(self.campaign)
 		local now = open and choice.now(self.campaign, self.squad)
+		button:SetShown(choice.id ~= "soulstone" or now ~= nil)
 		button.icon:SetTexture(Screens.Icons .. (now and now.icon or choice.icon))
 		button.icon:SetDesaturated(not now)
 		button.name:SetText(not open and "Not built" or now and now.name or "None")

@@ -76,7 +76,7 @@ function HUD:Create(window, game)
 	right:SetPoint("LEFT", left, "RIGHT", 2, 0)
 	self.rotate = text(root, "GameFontHighlightSmall", GREY)
 	self.rotate:SetPoint("RIGHT", left, "LEFT", -6, 0)
-	self.rotate:SetText("Wheel zooms, right-drag moves, Q/E turn")
+	self.rotate:SetText("Wheel zooms, dragging moves, Q/E turn")
 end
 
 ---------------------------------------------------------------- squad list

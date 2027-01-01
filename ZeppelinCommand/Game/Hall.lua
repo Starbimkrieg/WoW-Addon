@@ -25,12 +25,9 @@ Data.hall = {
 		{ 130, "Bring one totem on each mission: Air or Earth." }, { 170, "Fire and Water totems join the choice." } } },
 	{ id = "blessings", name = "Hall of Blessings", icon = "Spell_Holy_PrayerOfFortitude", levels = {
 		{ 220, "One class in the squad gives everyone its blessing for the mission." } } },
-	{ id = "soulwell", name = "Soulwell", icon = "Spell_Shadow_SoulGem", levels = {
-		{ 260, "One fighter can carry a Soulstone and survive a deadly blow. It re-forms in 6 days." } } },
 	{ id = "warroom", name = "War Room", icon = "Ability_Warrior_BattleShout", levels = {
 		{ 320, "Take a fifth fighter on every mission." } } },
 }
-Campaign.SOUL_DAYS = 6
 Campaign.Building = {}
 for _, building in ipairs(Data.hall) do Campaign.Building[building.id] = building end
 
@@ -49,7 +46,7 @@ Data.blessings = {
 	priest = { name = "Prayer of Fortitude", icon = "Spell_Holy_PrayerOfFortitude", text = "+2 health.", stats = { hp = 2 } },
 	shaman = { name = "Heroism", icon = "Spell_Nature_BloodLust", text = "Everyone has an extra action on the first turn.", haste = true },
 	mage = { name = "Arcane Brilliance", icon = "Spell_Holy_ArcaneIntellect", text = "+10 crit.", stats = { crit = 10 } },
-	warlock = { name = "Healthstones", icon = "INV_Stone_04", text = "Each fighter heals 4 the first time they drop to half health.", stats = { healthstone = 4 } },
+	warlock = { name = "Soulstone", icon = "Spell_Shadow_SoulGem", text = "One fighter of your choice survives a deadly blow.", soulstone = true },
 	druid = { name = "Thorns", icon = "Spell_Nature_Thorns", text = "Enemies take 2 damage whenever they land a melee hit.", stats = { thorns = 2 } },
 }
 for class, blessing in pairs(Data.blessings) do blessing.class = class end
@@ -122,11 +119,12 @@ function Campaign:Blessing(squad)
 	return list[1]
 end
 
-function Campaign:SoulReady() return self:Level("soulwell") > 0 and (self.data.soulWait or 0) <= 0 end
-
+-- Who carries the warlock's Soulstone: the chosen fighter, or else the first in the squad.
 function Campaign:Soulstone(squad)
-	if not self:SoulReady() then return end
+	local blessing = self:Blessing(squad)
+	if not (blessing and blessing.soulstone) then return end
 	for _, id in ipairs(squad) do if id == self.data.soulstone then return self:Fighter(id) end end
+	return self:Fighter(squad[1])
 end
 
 -- Everything the squad takes from the hall, as Launch hands it to the battle.

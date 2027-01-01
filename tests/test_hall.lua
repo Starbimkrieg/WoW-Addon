@@ -39,7 +39,7 @@ local none, one, two = tiers(0), tiers(1), tiers(2)
 assert(none < one and one < two, none .. " " .. one .. " " .. two)
 
 -- nothing comes along until it is built
-c = crew({ "warrior", "mage", "priest", "druid", "shaman" })
+c = crew({ "warrior", "mage", "priest", "druid", "warlock" })
 local all = ids(c)
 eq(#c:Totems(), 0) eq(#c:Blessings(all), 0) c.data.soulstone = 1 eq(c:Soulstone(all), nil)
 assert(not c:CanLaunch(c.data.threats[1].id, all), "four seats")
@@ -49,10 +49,11 @@ build(c, "totems") eq(c:Totem().id, "fire")
 build(c, "blessings") eq(#c:Blessings(all), 5) eq(c:Blessing(all).class, "warrior")
 c.data.blessing = "hunter" eq(c:Blessing(all).class, "warrior", "no hunter here")
 c.data.blessing = "priest" eq(c:Blessing(all).class, "priest")
-build(c, "soulwell") eq(c:Soulstone(all).id, 1)
+eq(c:Soulstone(all), nil, "only the warlock has one")
+c.data.blessing, c.data.soulstone = "warlock", all[2] eq(c:Soulstone(all).id, all[2]) c.data.soulstone = 77 eq(c:Soulstone(all).id, 1)
 local hp = Campaign.Strength(c.data.roster[1])
 local b = c:Launch(c.data.threats[1].id, all)
-eq(#b:Living("player"), 5) eq(b.units[1].maxHp, hp + 2) assert(b.units[1].soulstone and not b.units[2].soulstone)
+eq(#b:Living("player"), 5) eq(b.units[1].maxHp, hp) assert(b.units[1].soulstone and not b.units[2].soulstone)
 eq(b:Ability(b.units[2], "flamestrike").damage[1], Data.abilities.flamestrike.damage[1] + 1, "fire totem")
 b = Battle.Restore(b:Save())
 eq(b:Ability(b.units[2], "flamestrike").damage[1], Data.abilities.flamestrike.damage[1] + 1, "after a logout") eq(b.totem, "fire")
@@ -62,7 +63,6 @@ assert(not b.units[1].dead and b.units[1].hp == math.floor(b.units[1].maxHp / 2)
 b:Hurt(b.units[1], 99, { pure = true })
 assert(b.units[1].dead)
 b.over = "victory" c:Finish(b)
-eq(c.data.soulWait, 6) assert(not c:SoulReady()) c:Advance(6) assert(c:SoulReady())
 
 -- a fight where each totem and blessing does what it says
 local function fight(totem, blessing)
@@ -84,10 +84,6 @@ assert(hero.hp == 2 or hero.hp == 3, "water heals: " .. hero.hp)
 b, hero = fight("none", "shaman") eq(hero.ap, 3)
 local reach = 0 for _, n in pairs(b:Reach(hero)) do reach = math.max(reach, n.cost) end
 assert(reach <= hero.move * 2, "a walk is at most a dash")
-b, hero = fight("none", "warlock")
-b:Hurt(hero, math.ceil(hero.maxHp / 2), { pure = true })
-eq(hero.hp, hero.maxHp - math.ceil(hero.maxHp / 2) + 4)
-b:Hurt(hero, 4, { pure = true }) eq(hero.hp, hero.maxHp - math.ceil(hero.maxHp / 2), "only once")
 local foe
 b, hero, foe = fight("none", "druid")
 foe.x, foe.y, foe.visible, b.side = hero.x, hero.y + 2, true, "enemy"
@@ -99,5 +95,5 @@ b:Resolve(foe, hero, { name = "Shot", damage = { 1, 1 }, curve = { { 0, 0 } }, r
 eq(foe.hp, before - 2, "not at range")
 for class, blessing in pairs(Data.blessings) do
 	b, hero = fight("none", class)
-	eq(b.blessing, class) assert(blessing.haste or next(blessing.stats))
+	eq(b.blessing, class) assert(blessing.haste or blessing.soulstone or next(blessing.stats))
 end

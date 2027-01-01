@@ -295,7 +295,7 @@ end
 
 function Game:Drag()
 	local press = self.press
-	if not press or press.which ~= "RightButton" then return end
+	if not press then return end
 	local x, y = self:Cursor()
 	local dx, dy = x - press.x, y - press.y
 	if not press.dragged and dx * dx + dy * dy < 36 then return end
@@ -307,7 +307,8 @@ function Game:Drag()
 	local r, f = Camera.right, Camera.forward
 	local ground = math.cos(Camera.PITCH)
 	local across, along = -dx * yards, -dy * yards / math.sin(Camera.PITCH)
-	local limitX, limitY = Camera.map.width * Camera.TILE / 2, Camera.map.height * Camera.TILE / 2
+	local spare = Camera.slide and 8 or 0
+	local limitX, limitY = Camera.map.width * Camera.TILE / 2 + spare, Camera.map.height * Camera.TILE / 2 + spare
 	local nx = press.fx + r[1] * across + f[1] / ground * along
 	local ny = press.fy + r[2] * across + f[2] / ground * along
 	Camera.focus.x = math.max(-limitX, math.min(limitX, nx))
@@ -316,7 +317,12 @@ function Game:Drag()
 end
 
 function Game:Zoom(delta)
-	Camera.zoom = math.max(0.8, math.min(3, Camera.zoom * (delta > 0 and 1.15 or 1 / 1.15)))
+	local before, slide = Camera.zoom, Camera.slide
+	Camera.zoom = math.max(0.8, math.min(3, before * (delta > 0 and 1.15 or 1 / 1.15)))
+	if slide then -- keep what is in the middle of the room's part of the window where it is
+		local change = 1 / Camera.zoom - 1 / before
+		Camera.focus.x, Camera.focus.y = Camera.focus.x + slide.x * change, Camera.focus.y + slide.y * change
+	end
 	self.pan = nil
 	if Camera.zoom <= 1.01 then Camera.focus.x, Camera.focus.y = Camera.home.x, Camera.home.y end
 	self:Reproject()
@@ -353,6 +359,7 @@ function Game:Reproject()
 	Camera:Update()
 	Board:Layout()
 	Units:Layout()
+	if Screens.hallKey then Screens:PlaceNames() end
 	self.hoverX = nil
 end
 

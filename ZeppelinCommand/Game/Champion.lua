@@ -176,5 +176,5 @@ function Champion.Enter(unit, fighter)
 	local bonus = Champion.Bonus(unit)
 	for _, key in ipairs({ "armor", "crit", "dodge", "move" }) do unit[key] = unit[key] + (bonus[key] or 0) end
 	unit.perks = {}
-	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "siphon", "shatter", "pet", "thorns", "healthstone" }) do unit.perks[key] = bonus[key] end
+	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "siphon", "shatter", "pet", "thorns" }) do unit.perks[key] = bonus[key] end
 end

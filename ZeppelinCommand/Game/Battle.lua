@@ -444,7 +444,7 @@ function Battle:Hurt(target, amount, info)
 		hp = target.hp, absorb = target.absorb, x = target.x, y = target.y, visible = target.visible,
 	})
 	if target.hp <= 0 and target.soulstone then
-		target.soulstone, target.soulUsed = nil, true
+		target.soulstone = nil
 		target.hp = floor(target.maxHp / 2)
 		for _, name in ipairs({ "dot", "stun", "sleep", "mortal" }) do target.status[name] = nil end
 		self:Emit({ type = "heal", unit = target, amount = target.hp, hp = target.hp, visible = true })
@@ -467,10 +467,6 @@ function Battle:Hurt(target, amount, info)
 		end
 	else
 		if target.side == "enemy" and not target.awake then self:WakePod(target.pod, target) end
-		if target.perks and target.perks.healthstone and not target.stoneUsed and target.hp <= target.maxHp / 2 then
-			target.stoneUsed = true
-			self:Mend(target, target.perks.healthstone)
-		end
 		if (target.def.enrages or target.perks and target.perks.enrages) and not target.enraged and target.hp <= target.maxHp / 2 then
 			target.enraged = true
 			target.move = target.move + 2

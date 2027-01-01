@@ -157,3 +157,12 @@ assert(Camera.status:find("estimated"))
 for _, v in pairs(Units.views) do if v.visible then assert(not v.token.hidden and v.scene.hidden, "token shown") end end
 battle(3)
 for _, c in ipairs({ "debug", "tokens", "sound", "scale 0.9", "help" }) do SlashCmdList.ZEPPELINCOMMAND(c) end
+
+-- the left button drags the camera too, and a drag is not a click
+Game:NewBattle() MOCK.tick(ZC, 1)
+local unit, x, y, fx = Game.selected, Game.selected.x, Game.selected.y, Camera.focus.x
+MOCK.mouse = { 600, 400 }
+Board.frame.scripts.OnMouseDown(Board.frame, "LeftButton")
+MOCK.mouse = { 660, 430 } MOCK.tick(ZC, 0.1)
+Board.frame.scripts.OnMouseUp(Board.frame, "LeftButton")
+assert(Camera.focus.x ~= fx and unit.x == x and unit.y == y and unit.ap == 2)

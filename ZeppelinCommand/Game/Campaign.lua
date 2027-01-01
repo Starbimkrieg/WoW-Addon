@@ -39,6 +39,9 @@ function Campaign.Load(data, random)
 	-- Campaigns begun before 0.3 have no gear yet.
 	data.stash, data.recipes, data.nextItem = data.stash or {}, data.recipes or {}, data.nextItem or 1
 	data.hall = data.hall or {} -- nor a hall before 0.5
+	if data.hall.soulwell then -- sold in 0.5.0; now the warlocks' blessing
+		data.hall.soulwell, data.soulWait, data.gold = nil, nil, data.gold + 260
+	end
 	for _, fighter in ipairs(data.roster) do fighter.talents, fighter.gear = fighter.talents or {}, fighter.gear or {} end
 	return setmetatable({ data = data, random = random or math.random }, Campaign)
 end
@@ -291,7 +294,6 @@ function Campaign:Advance(days, locked)
 		if data.over then return end
 		data.day = data.day + 1
 		data.gold = data.gold + self:Income()
-		if (data.soulWait or 0) > 0 then data.soulWait = data.soulWait - 1 end
 		for _, fighter in ipairs(data.roster) do
 			if fighter.recovering > 0 then
 				fighter.recovering = fighter.recovering - 1
@@ -396,7 +398,6 @@ function Campaign:Finish(battle)
 			fighter.kills = fighter.kills + (unit.kills or 0)
 			data.tally.kills = data.tally.kills + (unit.kills or 0)
 			fighter.missions = fighter.missions + 1
-			if unit.soulUsed then data.soulWait, data.soulstone = Campaign.SOUL_DAYS, nil end
 			if unit.dead then
 				for i, other in ipairs(data.roster) do if other == fighter then table.remove(data.roster, i) break end end
 				fighter.died, fighter.where, fighter.killer = data.day, zone, unit.killer or "the flames"

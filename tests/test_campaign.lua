@@ -86,6 +86,9 @@ c.data.mission = nil
 local again = assert(Campaign.Load(disk(c.data)))
 eq(again.data.day, c.data.day)
 eq(Campaign.Load({ version = 99 }), nil)
+c.data.hall.soulwell = 1
+eq(Campaign.Load(disk(c.data)).data.gold, c.data.gold + 260, "the soulwell is refunded")
+c.data.hall.soulwell = nil
 
 -- whole campaigns
 local classes = { "warrior", "hunter", "mage", "priest", "paladin", "rogue", "shaman", "warlock", "druid" }

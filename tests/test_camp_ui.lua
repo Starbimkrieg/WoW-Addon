@@ -125,7 +125,6 @@ local capstones = { paladin = { 11, 12, 13, 15 }, hunter = { 1, 2, 3, 5 }, warlo
 press(Screens.tabs.hall)
 data.gold = 3000
 for _, row in ipairs(Screens.hallPanel.rows) do press(row.buy) if not row.buy.hidden then press(row.buy) end assert(row.buy.hidden) end
-assert(data.gold == 3000 - 2500 - 180 or data.gold < 700, data.gold)
 assert(ZC.Board:Cell(5, 8).object == "totem" and ZC.Board:Cell(9, 8).object == "chest")
 data.roster[3].recovering = 2
 Screens:Refresh()
@@ -146,7 +145,32 @@ local cursor = GetCursorPosition
 GetCursorPosition = function() return MOCK.mouse[1] * MOCK.scale, MOCK.mouse[2] * MOCK.scale end
 MOCK.tick(ZC, 0.1)
 assert(Screens.pointed == smith, "pointing at a fighter")
-press(Screens.hallPage)
+-- names follow the camera, and dragging is not clicking
+local function named()
+	for _, label in ipairs(Screens.names) do
+		if label:IsShown() and label.text:find(smith.name) then local p = label.points.BOTTOM return p[3], p[4] end
+	end
+end
+local function follows()
+	local head = ZC.Board.Point(someone.x, someone.y, 0, someone.unit.pose == "sit" and 1.7 or 2.4)
+	local x, y = named()
+	assert(x and math.abs(x - head[1]) < 0.01 and math.abs(y - head[2]) < 0.01, "the name left its owner")
+end
+local hall, before = Screens.hallPage.scripts, named()
+hall.OnMouseWheel(nil, 1) follows() assert(named() ~= before)
+hall.OnMouseWheel(nil, 1) follows()
+hall.OnMouseDown(nil, "LeftButton")
+MOCK.mouse[1] = MOCK.mouse[1] + 60
+MOCK.tick(ZC, 0.1) follows()
+hall.OnMouseUp(nil, "LeftButton")
+assert(Screens.page == "hall", "a drag opens nothing")
+MOCK.mouse[1] = MOCK.mouse[1] - 60
+for _ = 1, 4 do hall.OnMouseWheel(nil, -1) follows() end
+hall.OnMouseWheel(nil, 1) hall.OnMouseWheel(nil, 1)
+feet = ZC.Board.Point(someone.x, someone.y, 0, 0.5)
+MOCK.mouse = { window:GetLeft() + feet[1], window:GetBottom() + feet[2] }
+MOCK.tick(ZC, 0.1)
+hall.OnMouseDown(nil, "LeftButton") hall.OnMouseUp(nil, "LeftButton")
 assert(Screens.page == "roster" and Screens.pick == smith and ZC.Board.frame.hidden and not next(ZC.Units.views))
 MOCK.mouse = { 0, 0 }
 -- a full house has room, however many are hurt
@@ -171,8 +195,12 @@ for i = 1, 5 do press(Screens.side.rows[i]) end
 assert(#Screens.squad == 5)
 press(Screens.choices[1]) press(Screens.choiceMenu.rows[4]) assert(data.totem == "water")
 press(Screens.choices[2]) press(Screens.choiceMenu.rows[2]) assert(data.blessing)
-press(Screens.choices[3]) press(Screens.choiceMenu.rows[1]) assert(data.soulstone == Screens.squad[1])
-press(Screens.choices[3]) press(Screens.choiceShield) assert(Screens.choiceShield.hidden)
+if data.blessing ~= "warlock" then assert(Screens.choices[3].hidden) end
+local lock = Game.campaign:Fighter(Screens.squad[2]) local was = lock.class
+lock.class, data.blessing = "warlock", "warlock" Screens:Refresh()
+press(Screens.choices[3]) press(Screens.choiceMenu.rows[3]) assert(data.soulstone == Screens.squad[3])
+lock.class = was Screens:Refresh() assert(Screens.choices[3].hidden)
+press(Screens.choices[1]) press(Screens.choiceShield) assert(Screens.choiceShield.hidden)
 for i = 1, 5 do press(Screens.side.rows[i]) end
 data.gold = 100
 
