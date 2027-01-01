@@ -19,7 +19,7 @@ local scaled = 0
 local probe = getmetatable(Units.probe.CreateActor and Units.probe:CreateActor())
 function probe:GetActiveBoundingBox() return { x = -1, y = -1, z = 0 }, { x = 1, y = 1, z = 6 } end
 function probe:SetScale(s) assert(s > 0) self.scale = s if s ~= 1 then scaled = scaled + 1 end end
-for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "rescue", "ritual", "hold", "hakkar" }) do
+for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "rescue", "ritual", "hold", "hakkar", "onyxia" }) do
 	SlashCmdList.ZEPPELINCOMMAND("skirmish " .. what)
 	local battle = Game.battle
 	assert(Data.foes[what] and battle.foes == what or battle.mission == what or battle.boss == what, what)
@@ -67,6 +67,7 @@ SlashCmdList.ZEPPELINCOMMAND("camp")
 
 -- the last battle of a campaign, and the screen that follows
 local c = Game.campaign
+c.data.boss = "hakkar"
 c:Track(99)
 ZC.Screens:Open("map")
 MOCK.dump()

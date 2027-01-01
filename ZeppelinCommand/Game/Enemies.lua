@@ -53,6 +53,17 @@ local abilities = {
 		damage = { 3, 5 }, cost = 1, ends = true, anim = "unarmed" },
 	corrupted_blood = { name = "Corrupted Blood", icon = "Spell_Shadow_CorpseExplode", kind = "attack", range = 10, curve = { { 1, 15 }, { 10, 15 } },
 		damage = { 1, 2 }, plague = 3, cost = 1, cooldown = 2, anim = "cast", bolt = "shadow" },
+	-- Onyxia
+	whelp_bite = { name = "Bite", icon = "INV_Misc_MonsterFang_01", kind = "attack", melee = true, aim = 5, range = 1,
+		damage = { 1, 2 }, cost = 1, ends = true, anim = "unarmed" },
+	onyxia_claw = { name = "Cleave", icon = "Ability_Warrior_Cleave", kind = "attack", melee = true, aim = 12, range = 1,
+		damage = { 4, 6 }, cost = 1, ends = true, anim = "unarmed" },
+	onyxia_tail = { name = "Tail Sweep", icon = "INV_Misc_MonsterScales_05", kind = "self", nova = "enemy", range = 1, damage = { 1, 3 }, daze = 1,
+		cost = 1, cooldown = 2, anim = "unarmed", bolt = "stone" },
+	onyxia_breath = { name = "Flame Breath", icon = "Spell_Fire_Fire", kind = "aoe", range = 5, radius = 1, damage = { 3, 4 }, objectDamage = 3,
+		ignite = 1, cost = 1, cooldown = 3, anim = "cast", bolt = "fire" },
+	onyxia_fireball = { name = "Fireball", icon = "Spell_Fire_FlameBolt", kind = "attack", range = 14, curve = { { 1, 15 }, { 14, 15 } },
+		damage = { 3, 5 }, cost = 1, anim = "cast", bolt = "fire" },
 }
 for id, ability in pairs(abilities) do ability.id = id Data.abilities[id] = ability end
 
@@ -104,6 +115,13 @@ local fighters = {
 		basic = "hex_bolt", abilities = { "hex_bolt", "mend" }, display = 11221, style = "ranged", healer = true },
 	hakkar = { title = "Hakkar the Soulflayer", hp = 52, armor = 1, aim = 74, crit = 10, dodge = 0, move = 6, ap = 3,
 		basic = "hakkar_claw", abilities = { "hakkar_claw", "corrupted_blood" }, display = 15295, style = "melee", tall = 4.2, boss = true, enrages = true },
+
+	onyxian_whelp = { title = "Whelp", hp = 3, armor = 0, aim = 60, crit = 0, dodge = 10, move = 7,
+		basic = "whelp_bite", abilities = { "whelp_bite" }, display = 397, style = "melee", tall = 1.3, fireproof = true },
+	onyxian_warder = { title = "Warder", hp = 11, armor = 1, aim = 62, crit = 5, dodge = 0, move = 5,
+		basic = "cleave", abilities = { "cleave" }, display = 8711, style = "melee", tall = 2.6, fireproof = true },
+	onyxia = { title = "Onyxia", hp = 72, armor = 1, aim = 76, crit = 10, dodge = 0, move = 6, ap = 3, fireproof = true,
+		basic = "onyxia_claw", abilities = { "onyxia_claw", "onyxia_tail", "onyxia_breath" }, display = 8570, style = "melee", tall = 4, boss = true },
 }
 for id, fighter in pairs(fighters) do Data.fighters[id] = fighter end
 
@@ -156,6 +174,8 @@ for _, zone in ipairs({
 		titles = { "Fire in the marsh", "Firemane on the move" } },
 	{ zone = "Zul'Gurub", mapID = 1434, x = 0.87, y = 0.77, shift = { 0.03, -0.035 }, foes = "trolls", tribe = "Hakkari", biome = "jungle", lair = "hakkar",
 		titles = { "The Blood God wakes" } },
+	{ zone = "Onyxia's Lair", mapID = 1445, x = 0.32, y = 0.64, shift = { 0.02, 0.05 }, foes = "dragonkin", tribe = "Onyxian", biome = "ash", lair = "onyxia",
+		titles = { "The Broodmother stirs" } },
 }) do table.insert(Data.zones, zone) end
 
 ---------------------------------------------------------------- kinds of mission
@@ -176,7 +196,14 @@ Data.bosses = {
 	hakkar = { name = "Hakkar the Soulflayer", short = "Hakkar", unit = "hakkar", foes = "trolls", map = "temple", clues = 14, guards = 4, level = 4,
 		hunt = "Win missions to find the lair of Hakkar. Troll missions give two clues, the others one.",
 		text = "Slay Hakkar. Spread out, for his blood spreads between fighters. When he gathers blood, get out of his sight.",
+		followers = "his faithful", wait = "He waits for you. Win here to win the campaign.",
 		victory = "The Blood God is dead, and the drums have fallen silent." },
+	onyxia = { name = "Onyxia", short = "Onyxia", unit = "onyxia", foes = "dragonkin", map = "lair", clues = 14, guards = 4, level = 5,
+		order = { "onyxian_warder" },
+		hunt = "Win missions to find the lair of Onyxia. Dragonkin missions give two clues, the others one.",
+		text = "Slay Onyxia. Wounded, she takes to the air, out of reach of melee. Get off the red ground before her turn.",
+		followers = "her brood", wait = "She waits for you. Win here to win the campaign.",
+		victory = "The Broodmother's head hangs at the city gates." },
 }
 
 ---------------------------------------------------------------- maps
@@ -247,6 +274,40 @@ Data.maps.outpost = {
 	pods = { { { 8, 8 }, { 6, 7 }, { 11, 7 } }, { { 7, 11 }, { 9, 11 }, { 9, 10 } } },
 }
 -- boss: where the boss waits. Only for final battles.
+Data.maps.lair = {
+	name = "The Broodmother's Cavern",
+	heights = {
+		"22200000000222",
+		"22100000000122",
+		"11000000000011",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"10000000000001",
+		"10000000000001",
+		"00000000000000",
+		"00000000000000",
+	},
+	props = {
+		"..............",
+		"..R........R..",
+		"..............",
+		"ww..S....S..ww",
+		"w............w",
+		"......,,......",
+		"..S...,,...S..",
+		"......,,......",
+		"...R..,,..R...",
+		".....C,,C.....",
+		"...R.,,,,.R...",
+		"....,,,,,,....",
+	},
+	squad = { { 7, 2 }, { 7, 1 }, { 8, 1 }, { 8, 2 }, { 6, 2 } },
+	pods = { { { 5, 7 }, { 10, 7 }, { 7, 8 } }, { { 9, 7 }, { 4, 8 }, { 11, 8 } } },
+	boss = { 7, 10 },
+}
 Data.maps.temple = {
 	name = "The Altar of the Blood God",
 	heights = {

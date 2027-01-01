@@ -343,11 +343,11 @@ function Screens:RefreshMap()
 			"|cffffd100" .. kind.name .. ":|r " .. (threat.boss and Data.bosses[threat.boss].text
 				or captive and ("Free %s, a level %d %s, before round %d, and they join you."):format(captive.name, Campaign.LevelFor(captive.xp),
 					Data.fighters[captive.class].title:lower(), ZC.Battle.EXECUTION) or kind.text),
-			threat.boss and "Foes: " .. Data.bosses[threat.boss].name .. " and his faithful" .. (elites > 0 and (", %d of them elite"):format(elites) or "")
+			threat.boss and "Foes: " .. Data.bosses[threat.boss].name .. " and " .. Data.bosses[threat.boss].followers .. (elites > 0 and (", %d of them elite"):format(elites) or "")
 				or ("Foes: about %d %s %s%s"):format(enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural,
 					elites > 0 and (", |cffff9933%d elite|r"):format(math.min(elites, enemies)) or ""),
 			("Danger: %s    Flight: %d %s%s"):format(DANGER_NAMES[threat.danger], days, days == 1 and "day" or "days", threat.boss and "" or "    " .. threat.gold .. " gold"),
-			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)) or "He waits for you. Win here to win the campaign.",
+			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)) or Data.bosses[threat.boss].wait,
 			threat.boss and "" or #lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here",
 		}
 		for i = #lines, 1, -1 do if lines[i] == "" then table.remove(lines, i) end end

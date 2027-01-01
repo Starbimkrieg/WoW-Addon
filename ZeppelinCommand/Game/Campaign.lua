@@ -29,7 +29,7 @@ function Campaign.New(options)
 		stash = {}, recipes = {}, nextItem = 1, hall = {},
 		tally = { won = 0, lost = 0, ignored = 0, kills = 0 },
 	}
-	self:PickBoss()
+	self:PickBoss(options.last)
 	if options.player then self:Enlist(options.player, true) end
 	self:News("The zeppelin is fueled and waiting. Recruit a crew and answer the calls for help.")
 	self:SpawnThreat()
@@ -55,10 +55,11 @@ function Campaign.Load(data, random)
 	return self
 end
 
-function Campaign:PickBoss()
+-- last: the boss of the campaign before, who takes a rest if there are others.
+function Campaign:PickBoss(last)
 	if self.data.boss then return end
 	local list = {}
-	for key in pairs(Data.bosses) do list[#list + 1] = key end
+	for key in pairs(Data.bosses) do if key ~= last then list[#list + 1] = key end end
 	table.sort(list)
 	self.data.boss = list[self.random(#list)]
 end

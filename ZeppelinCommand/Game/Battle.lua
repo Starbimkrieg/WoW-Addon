@@ -105,7 +105,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying", "marked", "markedDamage" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -231,7 +231,7 @@ function Battle:AddUnit(id, side, x, y)
 end
 
 function Battle:Order(i)
-	local order = Data.foes[self.foes].order
+	local order = self.boss and Data.bosses[self.boss].order or Data.foes[self.foes].order
 	return order[(i - 1) % #order + 1]
 end
 
@@ -485,6 +485,7 @@ function Battle:CanTarget(unit, ability, target, x, y)
 	if target.dead then return false end
 	if ability.kind == "attack" or ability.kind == "charge" then
 		if target.side == unit.side or not target.visible or target.status.stealth then return false end
+		if target.status.flying and (ability.melee or ability.kind == "charge") then return false end
 	elseif ability.kind == "heal" or ability.kind == "shield" then
 		if target.side ~= unit.side then return false end
 		if ability.infuse and target == unit then return false end
@@ -750,6 +751,30 @@ function Battle:Ignite(x, y, turns)
 	if not tile or tile.ground == "water" or tile.ground == "lava" or (tile.object and not tile.object.wood) then return end
 	tile.fire = max(tile.fire or 0, turns)
 	self:Emit({ type = "fire", x = x, y = y, on = true })
+end
+
+-- The marked ground goes up in flames. Only the squad is hurt by it.
+function Battle:Erupt(source)
+	local tiles, hit = self.marked, {}
+	self.marked = nil
+	self:Emit({ type = "erupt", tiles = tiles })
+	for i, spot in ipairs(tiles) do
+		hit[Rules.Key(spot.x, spot.y)] = true
+		self:DamageObject(spot.x, spot.y, 3)
+		if i % 4 == 0 then self:Ignite(spot.x, spot.y, 1) end
+	end
+	for _, unit in ipairs(self:Living("player")) do
+		if hit[Rules.Key(unit.x, unit.y)] then
+			self.credit = source
+			self:Hurt(unit, self.markedDamage + (source.bonus or 0))
+		end
+	end
+end
+
+-- Will this tile erupt before the squad's next turn?
+function Battle:Marked(x, y)
+	for _, spot in ipairs(self.marked or {}) do if spot.x == x and spot.y == y then return true end end
+	return false
 end
 
 function Battle:DamageObject(x, y, amount)
@@ -1067,7 +1092,7 @@ function Battle:Spree(unit, first, ability)
 	for _ = 1, ability.spree do
 		if unit.dead then return end
 		local target = self:NextLink(last, ability, used, function(link)
-			return link.side ~= unit.side and link.visible and self:LeapTile(unit, { range = 99 }, link) ~= nil
+			return link.side ~= unit.side and link.visible and not link.status.flying and self:LeapTile(unit, { range = 99 }, link) ~= nil
 		end)
 		if not target then return end
 		used[target] = true
@@ -1117,6 +1142,7 @@ end
 
 -- Strikes every visible enemy, heals every ally, or both, within reach.
 function Battle:InNova(unit, ability, target)
+	if target.status.flying and ability.range <= 2 then return false end
 	if ability.range == 1 then
 		if max(abs(unit.x - target.x), abs(unit.y - target.y)) > 1 then return false end
 	elseif Rules.Range(unit.x, unit.y, target.x, target.y) > ability.range then return false end
@@ -1333,6 +1359,7 @@ function Battle:BeginSide(side)
 	for _, unit in ipairs(self:Living(side)) do
 		unit.ap = unit.status.bound and 0 or unit.def.ap or 2
 		unit.acted = nil
+		if unit.status.fear then unit.status.fear, unit.ap = nil, max(0, unit.ap - 1) end
 		if unit.def.boss then unit.status.sleep, unit.status.stun = nil, nil end
 		unit.status.overwatch, unit.status.hunker, unit.status.bulwark, unit.status.evade = nil, nil, nil, nil
 		unit.status.immune, unit.status.presence = nil, nil

@@ -11,6 +11,7 @@ Units.ANIM = {
 	cast = 53, omni = 54, roar = 55, cheer = 68,
 }
 local ANIM = Units.ANIM
+Units.LIFT = 1.8 -- how high a flying creature hovers, in height levels
 local atan2, pi = math.atan2, math.pi
 
 function Units.Light(scene)
@@ -95,6 +96,7 @@ function Units:Add(unit)
 	if view.actor and view.actor.SetScale then pcall(view.actor.SetScale, view.actor, 1) end
 	view.alpha, view.loaded, view.age = 1, false, 0
 	view.sight, view.serial = nil, nil
+	view.lift = unit.status.flying and Units.LIFT or 0
 	self:LoadModel(view)
 	self:UpdatePlate(view)
 	return view
@@ -238,7 +240,7 @@ end
 -- Screen position above the head, for plates and floating numbers.
 function Units:Head(view)
 	local tall = view.unit.def and view.unit.def.tall
-	return Board.Point(view.x, view.y, view.height, tall and tall + 0.5 or 2.5)
+	return Board.Point(view.x, view.y, view.height + view.lift, tall and tall + 0.5 or 2.5)
 end
 
 function Units:Place(view)
@@ -253,7 +255,7 @@ function Units:Place(view)
 			view.scene:SetFrameLevel(level + 1)
 			Camera:Apply(view.scene)
 			-- An actor's place is measured in its own scale.
-			local x, y, z = Camera:World(view.x, view.y, view.height)
+			local x, y, z = Camera:World(view.x, view.y, view.height + view.lift)
 			view.actor:SetPosition(x / view.scale, y / view.scale, z / view.scale)
 			view.actor:SetYaw(view.yaw)
 			view.actor:SetAlpha(view.alpha)
@@ -263,7 +265,7 @@ function Units:Place(view)
 	if shown and not models then
 		view.token:SetFrameLevel(level + 1)
 		view.token:SetAlpha(view.alpha)
-		Board:Stand(view.token, view.x, view.y, view.height, view.unit.def and view.unit.def.sprite and 2.2 or 1.35, view.unit.def and view.unit.def.sprite and 2.2 or 1.35)
+		Board:Stand(view.token, view.x, view.y, view.height + view.lift, view.unit.def and view.unit.def.sprite and 2.2 or 1.35, view.unit.def and view.unit.def.sprite and 2.2 or 1.35)
 	end
 	local plated = shown and not view.dead and not self.peaceful
 	view.plate:SetShown(plated)
@@ -281,7 +283,7 @@ end
 
 local NOTES = {
 	{ "bound", "|cffffcc33Captive|r" }, { "siphon", "|cffff3322Gathering blood|r" }, { "plague", "|cffff3366Corrupted Blood|r" },
-	{ "zeal", "|cffffe066Crusader +2|r" }, { "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
+	{ "flying", "|cff88ccffIn the air|r" }, { "fear", "|cffffcc33Afraid|r" }, { "zeal", "|cffffe066Crusader +2|r" }, { "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
 	{ "taunt", "|cffff9933Taunted|r" }, { "stealth", "|cff9999aaHidden|r" }, { "immune", "|cffffff99Protected|r" },
 	{ "sleep", "|cffaaccffAsleep|r" }, { "presence", "|cffcc99ffPresence of Mind|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
 	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" },
@@ -330,7 +332,7 @@ function Units:Pick(px, py)
 	local best, bestRank
 	for _, view in pairs(self.views) do
 		if view.visible and not view.dead then
-			local feet, head = Board.Point(view.x, view.y, view.height), self:Head(view)
+			local feet, head = Board.Point(view.x, view.y, view.height + view.lift), self:Head(view)
 			local half = (head[2] - feet[2]) * 0.24
 			if px > feet[1] - half and px < feet[1] + half and py > feet[2] - half * 0.4 and py < head[2] then
 				local rank = Board:Rank(view.x, view.y)

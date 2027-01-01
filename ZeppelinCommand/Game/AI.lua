@@ -125,7 +125,7 @@ function AI.Special(battle, unit, targets)
 end
 
 function AI.Act(battle, unit)
-	if unit.def.still then return end
+	if unit.def.still or unit.status.flying then return end -- what flies is moved by its script
 	local foes, targets = foesOf(battle, unit)
 	if #foes == 0 or unit.ap <= 0 then return end
 	local ability = Data.abilities[unit.basic]

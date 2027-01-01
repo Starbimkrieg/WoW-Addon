@@ -18,6 +18,14 @@ end
 local function play(u, b)
 	for _ = 1, 8 do
 		if u.dead or b.over or u.ap <= 0 then return end
+		if b:Marked(u.x, u.y) then -- off the red ground first
+			local out
+			for _, n in pairs(b:Reach(u)) do
+				if n.stop and n.from and not b:Marked(n.x, n.y) and (not out or n.cost < out.cost or n.cost == out.cost and Rules.Key(n.x, n.y) < Rules.Key(out.x, out.y)) then out = n end
+			end
+			if out then b:Move(u, out.x, out.y) end
+			if u.dead or b.over or u.ap <= 0 then return end
+		end
 		-- try every ability in random order on the best target, sometimes; else move
 		local acted, prepared = false, false
 		local bestId, bestTarget, bestValue, bx, by

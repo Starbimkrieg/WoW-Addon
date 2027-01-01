@@ -99,7 +99,8 @@ end
 
 ---------------------------------------------------------------- campaign
 function Game:NewCampaign()
-	self.campaign = Campaign.New({ faction = UnitFactionGroup("player"), player = Guild:Me() })
+	local last = self.campaign and self.campaign.data.boss
+	self.campaign = Campaign.New({ faction = UnitFactionGroup("player"), player = Guild:Me(), last = last })
 	ZC.char.campaign, ZC.char.battle = self.campaign.data, nil
 	self:ShowCamp()
 end
@@ -226,6 +227,7 @@ function Game:Begin()
 	if not self:Deploying() then return end
 	self.battle:Begin()
 	HUD:SetTurn(self.battle.side, self.battle.round)
+	HUD:SetHint("")
 	self.settled = false
 end
 
@@ -502,6 +504,7 @@ function Game:Refresh()
 		HUD:SetHint("Click a fighter, then a green tile to place them. Press Begin when you're ready.")
 		return
 	end
+	if free then for _, spot in ipairs(battle.marked or {}) do Board:Mark(spot.x, spot.y, "area", 1, 0.15, 0.05, 0.85) end end
 	if not free or not unit or unit.dead then HUD:SetHint("") HUD:HideTarget() return end
 	Board:Mark(unit.x, unit.y, "ring", 0.4, 1, 0.4)
 	local ability = self.ability
@@ -511,7 +514,7 @@ function Game:Refresh()
 			self.nodes = battle:Reach(unit)
 			local one = battle:MoveAllowance(unit)
 			for _, node in pairs(self.nodes) do
-				if node.stop and node.from then
+				if node.stop and node.from and not battle:Marked(node.x, node.y) then -- red ground stays red
 					if node.cost <= one and unit.ap >= 1 then Board:Mark(node.x, node.y, "mark", 0.25, 0.6, 1, 0.55)
 					else Board:Mark(node.x, node.y, "mark", 1, 0.8, 0.2, 0.38) end
 				end
@@ -679,7 +682,7 @@ end
 
 function Game:Tooltip(unit, x, y)
 	local tile = x and self.battle.map.tiles[x][y]
-	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava")) then GameTooltip:Hide() return end
+	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava" or self.battle:Marked(x, y))) then GameTooltip:Hide() return end
 	GameTooltip:SetOwner(Board.frame, "ANCHOR_CURSOR")
 	if unit then
 		local color = Units:Color(unit)
@@ -694,6 +697,7 @@ function Game:Tooltip(unit, x, y)
 			.. (tile.object.explodes and ", explosive" or ""), 1, 1, 1)
 	end
 	if tile.ground == "lava" then GameTooltip:AddLine("Lava: 2 damage to anyone here", 1, 0.45, 0.2) end
+	if self.battle:Marked(x, y) then GameTooltip:AddLine(("Erupts on the enemy's turn: about %d damage"):format(self.battle.markedDamage), 1, 0.3, 0.2) end
 	if tile.fire then GameTooltip:AddLine("Burning: 2 damage to anyone here", 1, 0.45, 0.2) end
 	GameTooltip:Show()
 end
@@ -819,6 +823,29 @@ function play.place(game, e)
 	Units:Place(view)
 	game:Flash(e.x, e.y, { 0.4, 1, 0.5 }, 110, 0.35)
 	return 0.05
+end
+
+-- Something huge takes off or lands.
+function play.fly(game, e)
+	local view = Units.views[e.unit.id]
+	local x, y, h, lift = view.x, view.y, view.height, view.lift
+	local toH, toLift = Units.map.tiles[e.x][e.y].height, e.up and Units.LIFT or 0
+	game:LookAt(e.x, e.y)
+	sound("RAID_WARNING")
+	Units:UpdatePlate(view)
+	game:Tween(1.1, function(t)
+		view.x, view.y, view.height, view.lift = x + (e.x - x) * t, y + (e.y - y) * t, h + (toH - h) * t, lift + (toLift - lift) * t
+		Units:Place(view)
+	end)
+	return 1.3
+end
+
+function play.erupt(game, e)
+	local first = e.tiles[math.ceil(#e.tiles / 2)]
+	if first then game:LookAt(first.x, first.y) end
+	for i, spot in ipairs(e.tiles) do if i % 2 == 1 then game:Flash(spot.x, spot.y, BOLTS.fire, 150, 0.9) end end
+	sound("RAID_WARNING")
+	return 0.9
 end
 
 -- Reinforcements come over the edge of the map: show where.
@@ -1174,7 +1201,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue or hakkar), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar or onyxia), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 

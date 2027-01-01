@@ -13,8 +13,8 @@ local function disk(v)
 end
 local classes = { "warrior", "priest", "mage", "hunter", "paladin", "rogue", "shaman", "warlock", "druid" }
 -- a squad as it would be late in a campaign: level 6, a tree each and decent gear
-local function squad(seed, xp, size)
-	local g = Campaign.New({ player = { name = "Me", class = classes[seed % 9 + 1] } })
+local function squad(seed, xp, size, boss)
+	local g = Campaign.New({ boss = boss or "hakkar", player = { name = "Me", class = classes[seed % 9 + 1] } })
 	g.data.gold = 99999
 	local ids = { g.data.roster[1].id }
 	for i = 2, size or 5 do ids[i] = g:Hire({ name = "F" .. i, class = classes[(seed + i * 2) % 9 + 1] }).id end
@@ -209,12 +209,53 @@ b = g:Launch(g.data.threats[1].id, ids) b.over = "defeat"
 for _, u in ipairs(b.units) do if u.side == "player" then u.dead = true end end
 g:Finish(b) eq(g.data.threats[1].boss, "hakkar")
 
--- how hard is he?
+-- Onyxia: in the air only ranged attacks reach her, marked ground burns whoever stays, and she lands again
+math.randomseed(6)
+g, ids = squad(3, 46, nil, "onyxia") g:Track(99)
+eq(Data.zones[g.data.threats[1].zone].lair, "onyxia")
+b = g:Launch(g.data.threats[1].id, ids)
+boss = b:Boss() eq(boss.name, "Onyxia")
+for _, e in ipairs(b:Living("enemy")) do if e ~= boss then eq(e.type, "onyxian_warder") e.dead = true end end
+for i = 1, 5 do local u = b.units[i] u.perks, u.maxHp, u.hp = {}, 60, 60 end
+boss.awake, boss.visible, b.water = true, true, nil
+boss.hp = math.floor(boss.maxHp / 2)
+b.side = "player" b:EndSide()
+assert(boss.status.flying and boss.phase == 1) eq(#b:Living("enemy"), 7, "six whelps")
+local sword, bolt = { kind = "attack", melee = true, range = 1 }, { kind = "attack", range = 20 }
+a = b.units[1] a.x, a.y = boss.x + 1, boss.y
+assert(not b:CanTarget(a, sword, boss) and not b:CanTarget(a, { kind = "charge", range = 9 }, boss) and b:CanTarget(a, bolt, boss))
+for _, e in ipairs(b:Living("enemy")) do if e ~= boss then e.dead = true end end
+b.side = "enemy" b:EndSide()
+assert(#b.marked >= 48 and b.markedDamage == 6)
+b = Battle.Restore(disk(b:Save())) boss = b:Boss() a = b.units[1]
+assert(boss.status.flying and b.marked)
+local safe, caught
+for x = 1, b.map.width do for y = 1, b.map.height do if Rules.Walkable(b.map, x, y) and not b:UnitAt(x, y) then if b:Marked(x, y) then caught = { x, y } else safe = { x, y } end end end end
+for i = 2, 5 do b.units[i].dead = true end
+a.x, a.y = caught[1], caught[2] a.armor = 0
+b:Erupt(boss) assert(a.hp <= 60 - 6 and not b.marked)
+b.marked, a.hp, a.x, a.y = { { x = caught[1], y = caught[2] } }, 60, safe[1], safe[2]
+b:Erupt(boss) eq(a.hp, 60, "off the red ground")
+boss.air = 4 b.side = "player" b:EndSide()
+assert(not boss.status.flying and boss.phase == 2, "she tires and lands")
+a.status.fear = true b.side = "enemy" b:EndSide() eq(a.ap, 1, "afraid") eq(a.status.fear, nil)
+b:Hurt(boss, 999) b:CheckEnd() eq(b.over, "victory")
+g:Finish(b) eq(g.data.over, "won")
+-- each campaign draws its boss, and the last one rests
+local drawn = {}
+for _ = 1, 40 do
+	drawn[Campaign.New({}).data.boss] = true
+	assert(Campaign.New({ last = "hakkar" }).data.boss ~= "hakkar")
+end
+assert(drawn.hakkar and drawn.onyxia)
+
+-- how hard are they?
+for _, key in ipairs({ "hakkar", "onyxia" }) do
 for _, xp in ipairs({ 32, 46, 80 }) do
 	local won, rounds, left = 0, 0, 0
 	for seed = 1, 20 do
 		math.randomseed(seed)
-		g, ids = squad(seed, xp) g:Track(99)
+		g, ids = squad(seed, xp, nil, key) g:Track(99)
 		b = g:Launch(g.data.threats[1].id, ids)
 		for _ = 1, seed % 3 do
 			if not b.over then for _, u in ipairs(b:Living("player")) do play(u, b) end b:EndSide() while b.side == "enemy" and not b.over do b:StepEnemy() end end
@@ -224,7 +265,8 @@ for _, xp in ipairs({ 32, 46, 80 }) do
 		if b.over == "victory" then won = won + 1 end
 		rounds, left = rounds + b.round, left + #b:Living("player")
 	end
-	print(("      hakkar against level %d: %d/20 wins, %.1f rounds, %.1f left standing"):format(Campaign.LevelFor(xp), won, rounds / 20, left / 20))
+	print(("      %s against level %d: %d/20 wins, %.1f rounds, %.1f left standing"):format(key, Campaign.LevelFor(xp), won, rounds / 20, left / 20))
+end
 end
 
 -- an older save gets a boss, and credit for what it has won
