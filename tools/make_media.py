@@ -210,4 +210,80 @@ sky = ramp(yy, [(16, 30, 40), (26, 46, 48), (22, 36, 28), (8, 14, 10)])
 v = 1 - 0.65 * np.clip(np.hypot(xx - .5, yy - .5) * 1.3, 0, 1) ** 2
 mist = np.asarray(Image.fromarray((noise(S, 3) * 255).astype("uint8")).resize((k, k), Image.BICUBIC)) / 255
 save("backdrop", rgb(sky * v[..., None] * (0.75 + 0.5 * mist[..., None])))
+
+# ---- other lands
+def ground(name, colors, blades, count=260, tall=(3, 8)):
+    img = rgb(ramp(noise(S, 5), colors))
+    d = ImageDraw.Draw(img)
+    for _ in range(count):
+        x, y = rng.integers(0, S, 2)
+        d.line([(x, y), (x + rng.integers(-3, 4), y - rng.integers(*tall))], fill=blades[rng.integers(len(blades))])
+    save(name, img)
+
+
+ground("sand", [(168, 134, 82), (196, 162, 104), (214, 184, 126)], [(150, 118, 72), (226, 200, 146)], 60, (1, 3))
+ground("snow", [(176, 192, 210), (212, 224, 236), (240, 246, 250)], [(150, 170, 196), (252, 254, 255)], 50, (1, 3))
+ground("felgrass", [(44, 50, 24), (70, 76, 30), (96, 104, 36), (130, 138, 48)], [(120, 168, 40), (70, 60, 30), (150, 190, 60)])
+ground("blight", [(66, 52, 34), (96, 76, 46), (122, 98, 58)], [(146, 118, 62), (82, 62, 38), (112, 126, 58)])
+
+img, d = canvas()
+d.ellipse([150, 462, 362, 510], fill=(0, 0, 0, 90))
+d.polygon([(238, 492), (274, 492), (266, 330), (246, 330)], fill=(92, 64, 38, 255), outline=(44, 28, 16, 255))
+for i in range(6):
+    top, wide, y = 22 + i * 62, 46 + i * 24, 118 + i * 62
+    shade = [(38, 82, 50), (32, 72, 44)][i % 2]
+    pts = [(256, top)]
+    for k2 in range(5):
+        pts += [(256 + wide * (k2 + 1) / 5, y - 14 * (k2 % 2))]
+    pts += [(256 + wide * .6, y + 18), (256, y + 8), (256 - wide * .6, y + 18)]
+    pts += [(256 - wide * (5 - k2) / 5, y - 14 * ((4 - k2) % 2)) for k2 in range(5)]
+    d.polygon(pts, fill=shade + (255,))
+    d.line([(256, top + 8), (256 - wide * .7, y - 4)], fill=(70, 122, 72, 255), width=6)
+finish("pine", img, outline=4)
+
+img, d = canvas()
+d.ellipse([160, 466, 352, 508], fill=(0, 0, 0, 90))
+
+
+def branch(x, y, angle, length, width, depth):
+    x2, y2 = x + np.cos(angle) * length, y - np.sin(angle) * length
+    d.line([(x, y), (x2, y2)], fill=(84, 70, 58, 255), width=int(width))
+    d.line([(x - width * .25, y), (x2 - width * .2, y2)], fill=(122, 104, 84, 255), width=max(2, int(width * .28)))
+    d.ellipse([x2 - width / 2, y2 - width / 2, x2 + width / 2, y2 + width / 2], fill=(84, 70, 58, 255))
+    if depth:
+        for turn in (0.55, -0.5) + ((0.05,) if depth > 2 else ()):
+            branch(x2, y2, angle + turn + rng.uniform(-.14, .14), length * rng.uniform(.62, .78), width * .62, depth - 1)
+
+
+branch(256, 490, np.pi / 2 + .05, 168, 46, 4)
+finish("deadtree", img, outline=3)
+
+# ---- campaign map
+img, d = canvas(128)
+d.ellipse([14, 44, 242, 138], fill=(150, 60, 40, 255), outline=(40, 18, 12, 255), width=5)
+for x in (62, 104, 150, 192):
+    d.arc([x - 16, 44, x + 16, 138], 90, 270, fill=(206, 164, 92, 255), width=5)
+d.polygon([(224, 74), (252, 50), (252, 132), (224, 108)], fill=(190, 140, 70, 255), outline=(40, 18, 12, 255))
+for x in (84, 168):
+    d.line([(x, 132), (x + (6 if x < 128 else -6), 172)], fill=(60, 44, 28, 255), width=5)
+d.polygon([(66, 166), (190, 166), (172, 206), (84, 206)], fill=(122, 82, 44, 255), outline=(40, 24, 12, 255))
+d.rectangle([98, 174, 112, 188], fill=(255, 214, 110, 255))
+d.rectangle([140, 174, 154, 188], fill=(255, 214, 110, 255))
+finish("zeppelin", img, 128, outline=3)
+img, d = canvas(64)
+d.polygon([(64, 6), (122, 64), (64, 122), (6, 64)], fill=(255, 255, 255, 255), outline=(20, 10, 8, 255))
+d.polygon([(64, 24), (104, 64), (64, 104), (24, 64)], fill=(60, 10, 8, 255))
+d.rounded_rectangle([57, 38, 71, 74], 5, fill=(255, 255, 255, 255))
+d.ellipse([56, 80, 72, 96], fill=(255, 255, 255, 255))
+finish("threat", img, 64, outline=2)
+# parchment stand-in for when the client gives no world map
+k = 512
+paper = ramp(np.asarray(Image.fromarray((noise(S, 4) * 255).astype("uint8")).resize((k, k), Image.BICUBIC)) / 255,
+             [(150, 122, 80), (186, 156, 108), (208, 180, 132)])
+coast = np.asarray(Image.fromarray((noise(S, 4) * 255).astype("uint8")).resize((k, k), Image.BICUBIC)) / 255
+yy, xx = np.mgrid[0:k, 0:k] / k
+land = np.minimum(np.hypot((xx - .24) / .15, (yy - .52) / .42), np.hypot((xx - .84) / .13, (yy - .54) / .44)) + (coast - .5) * .5
+paper[land > 1] = paper[land > 1] * (0.55, 0.62, 0.66)
+paper[np.abs(land - 1) < .03] = (70, 48, 28)
+save("parchment", rgb(paper))
 print(sorted(p.name for p in OUT.iterdir()), sum(p.stat().st_size for p in OUT.iterdir()) // 1024, "KB")

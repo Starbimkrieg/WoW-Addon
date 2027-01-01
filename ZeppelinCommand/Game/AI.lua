@@ -90,7 +90,7 @@ end
 
 function AI.Act(battle, unit)
 	local foes, targets = foesOf(battle, unit)
-	if #foes == 0 then return end
+	if #foes == 0 or unit.ap <= 0 then return end
 	local ability = Data.abilities[unit.basic]
 	local melee = unit.def.style == "melee"
 

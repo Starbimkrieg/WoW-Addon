@@ -162,6 +162,19 @@ PlaySound = noop
 unpack = unpack or table.unpack
 function UnitClass() return "Mage", "MAGE" end
 function UnitName() return "Erikk" end
+function UnitRace() return "Gnome", "Gnome" end
+function UnitSex() return 3 end
+MOCK.guild = {}
+local races, classes = { "Human", "Dwarf", "NightElf", "Gnome" }, { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "MAGE", "WARLOCK", "DRUID" }
+local first = { "Ael", "Bor", "Cyn", "Dar", "Eth", "Fen", "Gal", "Hro" }
+for i = 1, 40 do MOCK.guild[i] = { first[i % 8 + 1] .. ({ "win", "dor", "ra", "mund", "iel" })[i % 5 + 1] .. "-Dreamscythe", 60 - i, i % 3 == 0, classes[i % 8 + 1], "Player-1-" .. i, races[i % 4 + 1], i % 2 + 2 } end
+MOCK.guild[41] = { "Erikk-Dreamscythe", 60, true, "MAGE", "Player-1-99", "Gnome", 3 }
+function IsInGuild() return #MOCK.guild > 0 end
+function GetNumGuildMembers() return #MOCK.guild end
+function GetGuildRosterInfo(i) local g = MOCK.guild[i] return g[1], "Member", 3, g[2], g[4], "Zone", "", "", g[3], 0, g[4], 0, 0, false, false, 4, g[5] end
+function GetPlayerInfoByGUID(guid) for _, g in ipairs(MOCK.guild) do if g[5] == guid then return g[4], g[4], g[6], g[6], g[7], g[1], "" end end end
+C_GuildInfo = { GuildRoster = function() end }
+C_Map = { GetMapArtLayers = function() end, GetMapArtLayerTextures = function() end }
 function UnitFactionGroup() return "Alliance" end
 function InCombatLockdown() return MOCK.combat end
 function GetCursorPosition() return MOCK.mouse[1] * MOCK.scale, MOCK.mouse[2] * MOCK.scale end

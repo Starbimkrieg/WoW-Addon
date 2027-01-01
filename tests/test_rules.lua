@@ -1,5 +1,5 @@
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Battle", "AI" }) do
+for _, file in ipairs({ "Rules", "Data", "Battle", "AI", "Campaign", "Looks" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
@@ -59,14 +59,14 @@ m.tiles[2][1].height = 1
 eq(#Rules.Path(Rules.Flood(m, 1, 1, 9, free), 3, 1), 2)
 
 -- map: start tiles are free, nobody starts in sight, everyone can walk to everyone
-for seed = 1, 60 do
+for seed = 1, 90 do
 	math.randomseed(seed)
-	local b = Battle.New({})
+	local b = Battle.New({ map = ({ "ruins", "hollow", "graves" })[seed % 3 + 1], enemies = 6 })
 	local nodes = Rules.Flood(b.map, b.units[1].x, b.units[1].y, 99, free)
 	for _, u in ipairs(b.units) do
-		assert(Rules.Walkable(b.map, u.x, u.y), u.name .. " starts inside a prop")
+		assert(Rules.Walkable(b.map, u.x, u.y), u.name .. " starts inside a prop on " .. b.mapKey)
 		assert(nodes[Rules.Key(u.x, u.y)], u.name .. " is cut off")
-		if u.side == "enemy" then assert(not u.visible and not u.awake, u.name .. " visible at start") end
+		if u.side == "enemy" then assert(not u.visible and not u.awake, u.name .. " visible at start on " .. b.mapKey) end
 	end
 end
 -- symmetry of sight on the real map
@@ -107,12 +107,12 @@ local hp = troll.hp
 b:Walk(troll, { { x = 4, y = 1 } })
 assert(troll.hp < hp, "trap hurt the troll"); eq(hunter.hp, 9, "trap spared its side")
 
--- the trap reaches two tiles and no further
+-- the trap reaches five tiles and no further
 b = Battle.New({ plain = true })
 hunter = b.units[2]
 hunter.x, hunter.y = 3, 3
 for x = 1, 14 do for y = 1, 12 do b.map.tiles[x][y] = { height = 0, ground = "grass" } end end
-assert(b:CanTargetTile(hunter, Data.abilities.trap, 5, 3) and not b:CanTargetTile(hunter, Data.abilities.trap, 6, 3))
+assert(b:CanTargetTile(hunter, Data.abilities.trap, 8, 3) and not b:CanTargetTile(hunter, Data.abilities.trap, 9, 3))
 
 -- two equal trolls facing two equal fighters pick different targets
 b = Battle.New({ plain = true })
@@ -129,3 +129,17 @@ ZC.AI.Act(b, axe) ZC.AI.Act(b, bow)
 local struck = {}
 for _, e in ipairs(b.events) do if e.type == "attack" then struck[#struck + 1] = e.target end end
 assert(#struck == 2 and struck[1] ~= struck[2], "trolls spread their attacks")
+
+-- everyone has a model, and mercenaries hold still for a day
+for _, side in ipairs({ "Alliance", "Horde" }) do
+	for class in pairs({ warrior = 1, paladin = 1, hunter = 1, rogue = 1, priest = 1, shaman = 1, mage = 1, warlock = 1, druid = 1 }) do
+		for _, race in ipairs({ "Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll", "Skyborne" }) do
+			for sex = 1, 3 do assert(type(Data.Look(side, class, race, sex)) == "number") end
+		end
+		assert(type(Data.Look(side, class)) == "number")
+	end
+	for day = 1, 50 do
+		local a, c = Data.Mercenaries(side, day), Data.Mercenaries(side, day)
+		for i = 1, 6 do assert(a[i].name == c[i].name and Data.fighters[a[i].class]) end
+	end
+end

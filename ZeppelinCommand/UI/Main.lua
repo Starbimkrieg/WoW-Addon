@@ -2,6 +2,7 @@
 local ADDON, ZC = ...
 local Rules, Data, Battle = ZC.Rules, ZC.Data, ZC.Battle
 local Camera, Board, Units, HUD = ZC.Camera, ZC.Board, ZC.Units, ZC.HUD
+local Campaign, Guild, Screens = ZC.Campaign, ZC.Guild, ZC.Screens
 local Game = { tweens = {}, wait = 0, index = 1 }
 ZC.Game = Game
 
@@ -9,7 +10,7 @@ local ANIM = Units.ANIM
 local WIDTH, HEIGHT = 1180, 740
 local BOLTS = {
 	frost = { 0.45, 0.8, 1 }, fire = { 1, 0.45, 0.1 }, holy = { 1, 0.95, 0.6 },
-	shadow = { 0.65, 0.25, 0.95 }, nature = { 0.35, 1, 0.4 },
+	shadow = { 0.65, 0.25, 0.95 }, nature = { 0.35, 1, 0.4 }, shock = { 0.5, 0.65, 1 },
 }
 
 local function say(message) print("|cffffd100Zeppelin Command:|r " .. message) end
@@ -69,6 +70,7 @@ function Game:CreateWindow()
 	self.texts, self.sparks = {}, {}
 
 	HUD:Create(window, self)
+	Screens:Create(window, self)
 	window:SetScript("OnUpdate", function(_, elapsed) self:Update(elapsed) end)
 	window:EnableKeyboard(true)
 	window:SetScript("OnKeyDown", function(_, key) self:KeyDown(key) end)
@@ -79,7 +81,62 @@ function Game:Open()
 	if InCombatLockdown() then say("finish your fight first.") return end
 	if not self.window then self:CreateWindow() end
 	self.window:Show()
-	if not self.battle then self:NewBattle() end
+	if self.mode then return end
+	local saved = ZC.char
+	self.campaign = Campaign.Load(saved.campaign)
+	if not self.campaign then self:NewCampaign() return end
+	local mission = self.campaign.data.mission
+	if mission and saved.battle then
+		self.campaignBattle = true
+		self:StartBattle(Battle.Restore(saved.battle))
+		HUD:Log("The battle picks up where you left it.", "warn")
+	else
+		self.campaign.data.mission = nil
+		self:ShowCamp()
+	end
+	saved.battle = nil
+end
+
+---------------------------------------------------------------- campaign
+function Game:NewCampaign()
+	self.campaign = Campaign.New({ faction = UnitFactionGroup("player"), player = Guild:Me() })
+	ZC.char.campaign, ZC.char.battle = self.campaign.data, nil
+	self:ShowCamp()
+end
+
+-- Between battles. The board is hidden so that it costs nothing.
+function Game:ShowCamp()
+	self.mode, self.battle, self.campaignBattle = "camp", nil, nil
+	Board.frame:Hide()
+	HUD.root:Hide()
+	GameTooltip:Hide()
+	self.title:SetText("Zeppelin Command")
+	Screens:Show()
+end
+
+function Game:Look(person)
+	return Data.Look(self.campaign and self.campaign.data.faction or UnitFactionGroup("player"), person.class, person.race, person.sex)
+end
+
+function Game:Deploy(threat, squad)
+	local battle = self.campaign:Launch(threat, squad, function(fighter) return self:Look(fighter) end)
+	if not battle then Screens:Show() return end
+	self.campaignBattle = true
+	self:StartBattle(battle)
+end
+
+function Game:AfterBattle()
+	if self.campaignBattle or self.mode == "camp" then self:ShowCamp() else self:NewBattle() end
+end
+
+-- SavedVariables are written at logout, so this is the moment to pack up a running battle.
+function Game:Pack()
+	if self.campaign then ZC.char.campaign = self.campaign.data end
+	if self.campaign and self.campaign.data.mission and self.campaignBattle and self.battle then
+		ZC.char.battle = self.battle:Save()
+	elseif self.mode then
+		ZC.char.battle = nil
+	end
 end
 
 function Game:Toggle()
@@ -87,9 +144,20 @@ function Game:Toggle()
 end
 
 ---------------------------------------------------------------- battles
+-- A one-off fight outside the campaign.
 function Game:NewBattle()
-	self.battle = Battle.New({ faction = UnitFactionGroup("player") })
-	self.title:SetText("Zeppelin Command  -  " .. self.battle.source.name .. ", " .. self.battle.source.zone)
+	self.campaignBattle = nil
+	self:StartBattle(Battle.New({ faction = UnitFactionGroup("player"), place = "Gurubashi Ruins, Stranglethorn Vale" }))
+end
+
+function Game:StartBattle(battle)
+	self.mode, self.battle = "battle", battle
+	Screens:Hide()
+	Board.frame:Show()
+	HUD.root:Show()
+	self.title:SetText("Zeppelin Command  -  " .. battle.place)
+	self.settled, self.pending, self.hover, self.floats = false, nil, nil, {}
+	self.reported, self.report = nil, nil
 	self.tweens, self.wait, self.index = {}, 0, 1
 	self.selected, self.ability, self.target, self.spot, self.hoverX = nil, nil, nil, nil, nil
 	for _, t in ipairs(self.texts) do t:Hide() t.busy = nil end
@@ -105,11 +173,12 @@ function Game:NewBattle()
 	self.recheck = 0.3 -- the client may only know its projection after a first drawn frame
 	Board:Load(self.battle)
 	Units:Load(self.battle)
-	local lead = self.battle.units[1]
+	for _, trap in pairs(battle.traps) do Board:SetTrap(trap.x, trap.y, true) end
+	local lead = battle:Living("player")[1] or battle.units[1]
 	Camera.focus.x, Camera.focus.y = Camera:World(lead.x + 2, lead.y + 2)
 	self:Reproject()
-	HUD:SetTurn("player", 1)
-	HUD:Log("Trolls hold the ruins ahead. Move up, and stay in cover.", "warn")
+	HUD:SetTurn(battle.side, battle.round)
+	HUD:Log("The enemy is out there somewhere. Move up, and stay in cover.", "warn")
 	self:SelectNext()
 end
 
@@ -329,7 +398,12 @@ end
 
 function Game:KeyDown(key)
 	local used = false
-	if self.window:IsMouseOver() and self.battle then
+	if self.mode == "camp" then
+		if key == "ESCAPE" and self.window:IsMouseOver() then
+			used = true
+			self.window:Hide()
+		end
+	elseif self.window:IsMouseOver() and self.battle then
 		used = true
 		local number = tonumber(key)
 		if number and number >= 1 and number <= 6 then self:PressAbility(number)
@@ -620,8 +694,8 @@ function Game:Shoot(event, seconds)
 	if color then
 		spark = self:Spark(ZC.MEDIA .. "glow", color)
 		size = 46
-	elseif ability.bolt == "axe" then
-		spark = self:Spark("Interface\\Icons\\INV_Axe_03", { 1, 1, 1 }, "BLEND")
+	elseif ability.bolt == "axe" or ability.bolt == "stone" then
+		spark = self:Spark("Interface\\Icons\\" .. ability.icon, { 1, 1, 1 }, "BLEND")
 		size = 24
 	else
 		spark = self:Spark(ZC.MEDIA .. "arrow", { 1, 1, 1 }, "BLEND")
@@ -629,7 +703,7 @@ function Game:Shoot(event, seconds)
 	local angle = math.atan2(to[2] - from[2], to[1] - from[1])
 	self:Tween(seconds, function(t)
 		put(spark, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t + math.sin(t * math.pi) * 14, size * Camera.zoom)
-		if not color then spark:SetRotation(ability.bolt == "axe" and -t * 14 or angle) end
+		if not color then spark:SetRotation((ability.bolt == "axe" or ability.bolt == "stone") and -t * 14 or angle) end
 	end, function() release(spark) end)
 end
 
@@ -819,8 +893,6 @@ function play.over(game, e)
 		end
 		sound("IG_QUEST_LIST_COMPLETE")
 	end
-	local record = ZC.db.record
-	record[e.result] = (record[e.result] or 0) + 1
 	return 1.5
 end
 
@@ -839,7 +911,13 @@ function Game:Settle()
 	self:UpdateFading()
 	if battle.over then
 		self:Refresh()
-		HUD:ShowResult(battle)
+		if not self.reported then
+			self.reported = true
+			self.report = self.campaignBattle and self.campaign:Finish(battle) or nil
+			local record = ZC.db.record
+			record[battle.over] = (record[battle.over] or 0) + 1
+		end
+		HUD:ShowResult(battle, self.report)
 		return
 	end
 	if battle.side == "enemy" then
@@ -861,8 +939,9 @@ function Game:Settle()
 end
 
 function Game:Update(elapsed)
-	if not self.battle then return end
 	elapsed = math.min(elapsed, 0.1)
+	if self.mode == "camp" then Screens:Update(elapsed) return end
+	if not self.battle then return end
 	if self.recheck then
 		self.recheck = self.recheck - elapsed
 		if self.recheck <= 0 then
@@ -926,9 +1005,16 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 	local command, value = (input or ""):lower():match("^(%S*)%s*(.-)$")
 	if command == "" then
 		Game:Toggle()
-	elseif command == "new" then
+	elseif command == "skirmish" then
 		Game:Open()
-		if Game.battle then Game:NewBattle() end
+		if Game.campaign and Game.campaign.data.mission then
+			say("finish the current battle first.")
+		elseif Game.mode and not Screens.flight then
+			Game:NewBattle()
+		end
+	elseif command == "camp" then
+		if Game.mode == "battle" and not Game.campaignBattle then Game:ShowCamp() end
+		Game:Open()
 	elseif command == "scale" and tonumber(value) then
 		ZC.db.scale = math.max(0.5, math.min(1.6, tonumber(value)))
 		if Game.window then
@@ -944,6 +1030,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 		say("sound " .. (ZC.db.mute and "off" or "on") .. ".")
 	elseif command == "debug" then
 		say("camera " .. Camera.status)
+		print(("map art %s, guild members read %d"):format(tostring(Screens.atlas), #Guild.members))
 		print(Camera.raw or "no projection data")
 		local scene = Units.probe
 		if scene and scene.GetLightType then
@@ -956,18 +1043,30 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: new, scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_LOGOUT")
+events:RegisterEvent("GUILD_ROSTER_UPDATE")
 events:SetScript("OnEvent", function(_, event, name)
 	if event == "ADDON_LOADED" and name == ADDON then
 		ZeppelinCommandDB = ZeppelinCommandDB or {}
 		ZC.db = ZeppelinCommandDB
 		ZC.db.record = ZC.db.record or {}
+		ZeppelinCommandCharDB = ZeppelinCommandCharDB or {}
+		ZC.char = ZeppelinCommandCharDB
+	elseif event == "PLAYER_LOGOUT" then
+		Game:Pack()
+	elseif event == "GUILD_ROSTER_UPDATE" then
+		-- Guild news can arrive in bursts; only read it while the list is on screen.
+		if Game.mode == "camp" and Game.window:IsShown() and Screens.page ~= "map" and not InCombatLockdown() then
+			Guild:Scan()
+			Screens:Refresh()
+		end
 	elseif event == "PLAYER_REGEN_DISABLED" and Game.window and Game.window:IsShown() then
 		Game.window:Hide()
 		say("you're in combat, so the battle is paused. /zc picks it up again.")

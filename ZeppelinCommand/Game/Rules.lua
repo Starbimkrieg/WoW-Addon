@@ -172,6 +172,7 @@ function Rules.HitChance(map, attacker, target, ability, ax, ay, reaction)
 		end
 	end
 	if (target.dodge or 0) ~= 0 then add("Dodge", -target.dodge) end
+	if target.status.evade then add("Evasion", -30) end
 	if attacker.status.daze then add("Dazed", -20) end
 	if reaction then add("Reaction shot", Rules.OVERWATCH_AIM) end
 

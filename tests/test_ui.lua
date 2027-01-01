@@ -6,6 +6,8 @@ local ZC = MOCK.load(ROOT)
 local Game, Board, Camera, Units, Rules, Data = ZC.Game, ZC.Board, ZC.Camera, ZC.Units, ZC.Rules, ZC.Data
 math.randomseed(11)
 SlashCmdList.ZEPPELINCOMMAND("")
+assert(Game.mode == "camp" and Board.frame.hidden and not ZC.Screens.root.hidden, "opens on the map")
+SlashCmdList.ZEPPELINCOMMAND("skirmish")
 assert(Camera.status == "calibrated (pixels)", Camera.status)
 
 local function point(x, y)
@@ -150,7 +152,7 @@ MOCK.combat = false
 
 -- Without models or projection data the token view still plays.
 MOCK.models, MOCK.project = false, "none"
-SlashCmdList.ZEPPELINCOMMAND("new"); settle()
+SlashCmdList.ZEPPELINCOMMAND("skirmish"); settle()
 assert(Camera.status:find("estimated"))
 for _, v in pairs(Units.views) do if v.visible then assert(not v.token.hidden and v.scene.hidden, "token shown") end end
 battle(3)

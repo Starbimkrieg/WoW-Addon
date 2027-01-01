@@ -30,6 +30,8 @@ local function text(parent, font, color, justify)
 	return line
 end
 
+HUD.Panel, HUD.Text = panel, text
+
 local function button(parent, label, width, onClick)
 	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 	b:SetSize(width, 26)
@@ -37,6 +39,7 @@ local function button(parent, label, width, onClick)
 	b:SetScript("OnClick", onClick)
 	return b
 end
+HUD.Button = button
 
 function HUD:Create(window, game)
 	self.game = game
@@ -120,12 +123,14 @@ function HUD:UpdateSquad(battle, selected)
 			for p, pip in ipairs(row.pips) do
 				if p <= unit.ap and battle.side == "player" then pip:SetVertexColor(1, 0.82, 0.2) else pip:SetVertexColor(0.25, 0.25, 0.25) end
 			end
+			row:Show()
 			row:SetAlpha(view.dead and 0.45 or 1)
 			if row.SetBackdropBorderColor then
 				if unit == selected then row:SetBackdropBorderColor(0.4, 1, 0.4) else row:SetBackdropBorderColor(0.75, 0.62, 0.35) end
 			end
 		end
 	end
+	for extra = i + 1, #self.squad do self.squad[extra]:Hide() end
 end
 
 ---------------------------------------------------------------- abilities
@@ -327,20 +332,21 @@ end
 function HUD:SetHint(message) self.hint:SetText(message or "") end
 
 function HUD:CreateResult(root)
-	local p = panel(root, 380, 250, 0.95)
+	local p = panel(root, 400, 300, 0.95)
 	p:SetPoint("CENTER", 0, 30)
 	p.title = text(p, "GameFontNormalHuge", GOLD, "CENTER")
 	p.title:SetPoint("TOP", 0, -24)
 	p.body = text(p, "GameFontHighlight", nil, "CENTER")
 	p.body:SetPoint("TOP", 0, -66)
 	p.body:SetWidth(330)
-	p.again = button(p, "New Battle", 140, function() self.game:NewBattle() end)
+	p.again = button(p, "New Battle", 170, function() self.game:AfterBattle() end)
 	p.again:SetPoint("BOTTOM", 0, 20)
 	self.result = p
 	p:Hide()
 end
 
-function HUD:ShowResult(battle)
+-- report: what the campaign booked, or nil for a skirmish.
+function HUD:ShowResult(battle, report)
 	local p, s = self.result, battle.stats
 	local won = battle.over == "victory"
 	p.title:SetText(won and "Victory" or "The squad is lost")
@@ -349,13 +355,26 @@ function HUD:ShowResult(battle)
 		if unit.side == "player" and unit.dead then fallen[#fallen + 1] = unit.name end
 	end
 	local lines = {
-		won and "The Gurubashi are driven back into the jungle." or "No one came back to the zeppelin.",
+		won and ("The %s %s are driven back."):format(battle.tribe, ZC.Data.foes[battle.foes].plural) or "No one came back to the zeppelin.",
 		"",
-		("Rounds: %d     Trolls slain: %d"):format(battle.round, s.kills),
+		("Rounds: %d     Enemies slain: %d"):format(battle.round, s.kills),
 		("Attacks landed: %d of %d     Damage dealt: %d"):format(s.hits, s.shots, s.damage),
 		"",
 		#fallen > 0 and "|cffff5544Dead forever: " .. table.concat(fallen, ", ") .. "|r" or "|cff88ff88Everyone made it home.|r",
 	}
+	if report then
+		lines[#lines + 1] = ""
+		lines[#lines + 1] = (report.gold > 0 and "|cffffd100+" .. report.gold .. " gold|r     " or "")
+			.. (report.dread > 0 and "|cffff5544Dread +" .. report.dread .. "|r" or "|cff88ff88Dread " .. report.dread .. "|r")
+		for _, entry in ipairs(report.raised) do
+			lines[#lines + 1] = ("|cff88ff88%s reaches level %d|r"):format(entry.name, entry.level)
+		end
+		for _, entry in ipairs(report.wounded) do
+			lines[#lines + 1] = ("|cffffbb66%s needs %d days to recover|r"):format(entry.name, entry.days)
+		end
+	end
+	p.again:SetText(report and "Back to the zeppelin" or "New Battle")
+	p:SetHeight(150 + #lines * 14)
 	p.body:SetText(table.concat(lines, "\n"))
 	p:Show()
 end

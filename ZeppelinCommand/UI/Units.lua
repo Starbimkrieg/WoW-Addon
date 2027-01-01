@@ -12,9 +12,7 @@ Units.ANIM = {
 local ANIM = Units.ANIM
 local atan2, pi = math.atan2, math.pi
 
-local function setupScene(scene)
-	scene:SetAllPoints(Board.frame)
-	scene:EnableMouse(false)
+function Units.Light(scene)
 	local function try(method, ...) if scene[method] then pcall(scene[method], scene, ...) end end
 	try("ClearFog")
 	try("SetLightVisible", true)
@@ -27,7 +25,9 @@ end
 function Units:NewScene()
 	local ok, scene = pcall(CreateFrame, "ModelScene", nil, Board.frame)
 	if ok and scene and scene.CreateActor and scene.SetCameraOrientationByAxisVectors then
-		setupScene(scene)
+		scene:SetAllPoints(Board.frame)
+		scene:EnableMouse(false)
+		Units.Light(scene)
 		return scene
 	end
 end
@@ -84,7 +84,9 @@ function Units:Add(unit)
 	self.views[unit.id] = view
 	view.unit = unit
 	view.x, view.y, view.height = unit.x, unit.y, self.map.tiles[unit.x][unit.y].height
-	view.hp, view.absorb, view.visible, view.dead = unit.hp, 0, unit.visible, false
+	view.hp, view.absorb, view.dead = unit.hp, unit.absorb, unit.dead or false
+	view.visible = unit.visible and not view.dead
+	view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
 	view.yaw = unit.side == "player" and pi / 4 or -3 * pi / 4
 	view.alpha, view.loaded, view.age = 1, false, 0
 	view.sight = nil
@@ -103,9 +105,10 @@ function Units:Load(battle)
 	end
 	self.views = {}
 	local _, class = UnitClass("player")
+	local skirmish = not ZC.Game.campaignBattle
 	for _, unit in ipairs(battle.units) do
 		-- Your own character leads the squad when their class is in it.
-		if unit.side == "player" and unit.class == class then
+		if skirmish and unit.side == "player" and unit.class == class then
 			unit.name, unit.isPlayer = UnitName("player"), true
 		end
 		self:Add(unit)
@@ -204,7 +207,8 @@ end
 
 local NOTES = {
 	{ "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
-	{ "taunt", "|cffff9933Taunted|r" }, { "chill", "|cff88ccffChilled|r" }, { "daze", "|cffffff66Dazed|r" },
+	{ "taunt", "|cffff9933Taunted|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
+	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" }, { "daze", "|cffffff66Dazed|r" },
 }
 
 function Units:UpdatePlate(view)

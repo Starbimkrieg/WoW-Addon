@@ -1,6 +1,6 @@
 -- The tile board: ground, ledges, cover props, fire and highlights, drawn as projected quads.
 local _, ZC = ...
-local Camera, Rules = ZC.Camera, ZC.Rules
+local Camera, Rules, Data = ZC.Camera, ZC.Rules, ZC.Data
 local Board = {}
 ZC.Board = Board
 
@@ -17,6 +17,8 @@ local BOXES = {
 local SPRITES = {
 	keg  = { texture = "keg", width = 1.35, height = 1.35 },
 	palm = { texture = "palm", width = 4.0, height = 4.0, tall = true },
+	pine = { texture = "pine", width = 3.3, height = 4.3, tall = true },
+	deadtree = { texture = "deadtree", width = 3.6, height = 4.0, tall = true },
 }
 
 local function newTexture(frame, name, layer, sublevel, blend)
@@ -90,6 +92,7 @@ end
 
 function Board:Load(battle)
 	self.map = battle.map
+	self.biome = Data.biomes[battle.biome]
 	for _, cell in pairs(self.cells) do cell:Hide() self.spare[#self.spare + 1] = cell end
 	self.cells, self.order = {}, {}
 	for x = 1, self.map.width do
@@ -102,9 +105,10 @@ function Board:Load(battle)
 			cell.fire = tile.fire ~= nil
 			cell.spin = (x * 7 + y * 13 + x * y) % 4
 			cell.ground = tile.ground
-			cell.top:SetTexture(MEDIA .. tile.ground)
+			cell.top:SetTexture(MEDIA .. (tile.ground == "grass" and self.biome.grass or tile.ground))
 			local shade = 0.84 + tile.height * 0.08
-			cell.top:SetVertexColor(shade, shade, shade)
+			local tint = tile.ground == "water" and self.biome.water or { 1, 1, 1 }
+			cell.top:SetVertexColor(shade * tint[1], shade * tint[2], shade * tint[3])
 			for _, key in ipairs({ "mark", "area", "ring", "rune", "dot", "cursor" }) do cell[key]:Hide() end
 			cell:SetAlpha(1)
 			self.cells[Rules.Key(x, y)] = cell
@@ -137,7 +141,7 @@ end
 
 function Board:LayoutObject(cell)
 	local x, y, h = cell.x, cell.y, cell.height
-	local box, sprite = BOXES[cell.object], SPRITES[cell.object]
+	local box, sprite = BOXES[cell.object], SPRITES[cell.object == "tree" and self.biome.tree or cell.object]
 	cell.boxA:SetShown(box ~= nil)
 	cell.boxB:SetShown(box ~= nil)
 	cell.boxTop:SetShown(box ~= nil)

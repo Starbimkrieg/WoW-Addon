@@ -1,0 +1,639 @@
+-- Between battles: the world map, roster, recruiting and memorial.
+local _, ZC = ...
+local Data, Campaign, Guild, HUD = ZC.Data, ZC.Campaign, ZC.Guild, ZC.HUD
+local Screens = { page = "map", squad = {}, offset = 0 }
+ZC.Screens = Screens
+
+local GOLD, WHITE, GREY = { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.6, 0.6, 0.6 }
+local COLORS = { good = { 0.5, 1, 0.5 }, bad = { 1, 0.4, 0.35 }, warn = { 1, 0.75, 0.3 } }
+local AZEROTH = 947
+local MAP_W, MAP_H = 822, 548
+local ROWS = 12
+local RACE_NAMES = { NightElf = "Night Elf", Scourge = "Undead" }
+
+local function classColor(class)
+	local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class:upper()]
+	if color then return color.r, color.g, color.b end
+	return 1, 1, 1
+end
+
+local function describe(person)
+	local race = person.race and (RACE_NAMES[person.race] or person.race) .. " " or ""
+	return race .. Data.fighters[person.class].title
+end
+
+---------------------------------------------------------------- frame
+function Screens:Create(window, game)
+	self.game = game
+	local root = CreateFrame("Frame", nil, window)
+	root:SetAllPoints(ZC.Board.frame)
+	root:SetFrameLevel(window:GetFrameLevel() + 300)
+	root:EnableMouse(true)
+	self.root = root
+	local back = root:CreateTexture(nil, "BACKGROUND")
+	back:SetTexture(ZC.MEDIA .. "backdrop")
+	back:SetAllPoints()
+
+	self.day = HUD.Text(root, "GameFontNormalLarge", GOLD)
+	self.day:SetPoint("TOPLEFT", 16, -14)
+	self.gold = HUD.Text(root, "GameFontNormalLarge", WHITE)
+	self.gold:SetPoint("TOPLEFT", 120, -14)
+	local dread = CreateFrame("StatusBar", nil, root)
+	dread:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	dread:SetStatusBarColor(0.7, 0.12, 0.1)
+	dread:SetMinMaxValues(0, Campaign.DREAD_MAX)
+	dread:SetSize(200, 16)
+	dread:SetPoint("TOPLEFT", 260, -15)
+	dread.back = dread:CreateTexture(nil, "BACKGROUND")
+	dread.back:SetColorTexture(0, 0, 0, 0.7)
+	dread.back:SetAllPoints()
+	dread.label = HUD.Text(dread, "GameFontHighlightSmall", nil, "CENTER")
+	dread.label:SetPoint("CENTER")
+	dread:EnableMouse(true)
+	dread:SetScript("OnEnter", function()
+		GameTooltip:SetOwner(dread, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Dread", 1, 0.4, 0.35)
+		GameTooltip:AddLine("Rises when a threat is ignored or a squad is lost. Falls with each victory. At 100 the campaign is over.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	dread:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	self.dread = dread
+
+	self.tabs, self.pages = {}, {}
+	local x = -16
+	for _, entry in ipairs({ { "memorial", "Memorial" }, { "recruit", "Recruit" }, { "roster", "Roster" }, { "map", "World Map" } }) do
+		local tab = HUD.Button(root, entry[2], 100, function() self:Open(entry[1]) end)
+		tab:SetPoint("TOPRIGHT", x, -10)
+		x = x - 104
+		self.tabs[entry[1]] = tab
+	end
+
+	self:CreateMap(root)
+	self:CreateList(root)
+	self:CreateOver(root)
+	root:Hide()
+end
+
+function Screens:Open(page)
+	if self.flight then return end
+	self.page, self.offset, self.pick = page, 0, nil
+	self.armed = nil
+	if page == "recruit" or page == "roster" then Guild:Request() Guild:Scan() end
+	self:Refresh()
+end
+
+function Screens:Show()
+	self.campaign = self.game.campaign
+	self.root:Show()
+	self.squad = {}
+	self.threat = nil
+	self:Open("map")
+end
+
+function Screens:Hide() self.root:Hide() end
+
+function Screens:Refresh()
+	local data = self.campaign.data
+	self.day:SetText("Day " .. data.day)
+	self.gold:SetText(data.gold .. " |cffffd100gold|r")
+	self.dread:SetValue(data.dread)
+	self.dread.label:SetText("Dread " .. data.dread .. " / " .. Campaign.DREAD_MAX)
+	for page, tab in pairs(self.tabs) do tab:SetEnabled(page ~= self.page and not self.flight) end
+	self.mapPage:SetShown(self.page == "map")
+	self.listPage:SetShown(self.page ~= "map")
+	if self.page == "map" then self:RefreshMap() else self:RefreshList() end
+	self.over:SetShown(data.over ~= nil)
+	if data.over then self:RefreshOver() end
+end
+
+---------------------------------------------------------------- world map
+function Screens:CreateMap(root)
+	local page = CreateFrame("Frame", nil, root)
+	page:SetAllPoints()
+	self.mapPage = page
+
+	local map = CreateFrame("Frame", nil, page)
+	map:SetPoint("TOPLEFT", 14, -46)
+	map:SetSize(MAP_W, MAP_H)
+	map:SetClipsChildren(true)
+	self.map = map
+	self:DrawAtlas(map)
+	self.pins = {}
+	local ship = CreateFrame("Frame", nil, map)
+	ship:SetSize(54, 54)
+	ship:SetFrameLevel(map:GetFrameLevel() + 20)
+	ship.art = ship:CreateTexture(nil, "ARTWORK")
+	ship.art:SetTexture(ZC.MEDIA .. "zeppelin")
+	ship.art:SetAllPoints()
+	self.ship = ship
+
+	self.news = {}
+	for i = 1, 5 do
+		local line = HUD.Text(page, "GameFontHighlightSmall")
+		line:SetPoint("TOPLEFT", 18, -46 - MAP_H - 8 - (i - 1) * 16)
+		line:SetWidth(MAP_W - 10)
+		if line.SetWordWrap then line:SetWordWrap(false) end
+		line:SetAlpha(1.1 - i * 0.15)
+		self.news[i] = line
+	end
+
+	local side = HUD.Panel(page, 300, 634, 0.9)
+	side:SetPoint("TOPRIGHT", -12, -46)
+	side.title = HUD.Text(side, "GameFontNormal", GOLD)
+	side.title:SetPoint("TOPLEFT", 14, -14)
+	side.title:SetWidth(272)
+	side.zone = HUD.Text(side, "GameFontHighlight")
+	side.zone:SetPoint("TOPLEFT", 14, -34)
+	side.facts = HUD.Text(side, "GameFontHighlightSmall")
+	side.facts:SetPoint("TOPLEFT", 14, -56)
+	side.facts:SetWidth(272)
+	side.squadTitle = HUD.Text(side, "GameFontNormalSmall", GOLD)
+	side.squadTitle:SetPoint("TOPLEFT", 14, -142)
+	side.rows = {}
+	for i = 1, Campaign.ROSTER_MAX do
+		local row = CreateFrame("Button", nil, side)
+		row:SetSize(276, 29)
+		row:SetPoint("TOPLEFT", 12, -158 - (i - 1) * 31)
+		row.back = row:CreateTexture(nil, "BACKGROUND")
+		row.back:SetAllPoints()
+		row.name = HUD.Text(row, "GameFontNormalSmall")
+		row.name:SetPoint("LEFT", 26, 0)
+		row.info = HUD.Text(row, "GameFontHighlightSmall", nil, "RIGHT")
+		row.info:SetPoint("RIGHT", -6, 0)
+		row.mark = row:CreateTexture(nil, "ARTWORK")
+		row.mark:SetTexture(ZC.MEDIA .. "dot")
+		row.mark:SetSize(12, 12)
+		row.mark:SetPoint("LEFT", 7, 0)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		row:SetScript("OnClick", function() self:ToggleSquad(row.fighter) end)
+		side.rows[i] = row
+	end
+	side.launch = HUD.Button(side, "Launch", 150, function() self:Launch() end)
+	side.launch:SetPoint("BOTTOMLEFT", 12, 12)
+	side.launch:SetHeight(34)
+	side.wait = HUD.Button(side, "Wait a day", 110, function() self:Wait() end)
+	side.wait:SetPoint("BOTTOMRIGHT", -12, 12)
+	side.wait:SetHeight(34)
+	side.why = HUD.Text(side, "GameFontHighlightSmall", { 1, 0.6, 0.4 })
+	side.why:SetPoint("BOTTOMLEFT", 14, 52)
+	self.side = side
+end
+
+-- The client's own map of Azeroth, or parchment if it has none to offer.
+function Screens:DrawAtlas(map)
+	local drawn = false
+	local ok, layers = pcall(function() return C_Map.GetMapArtLayers(AZEROTH) end)
+	local ok2, files = pcall(function() return C_Map.GetMapArtLayerTextures(AZEROTH, 1) end)
+	local layer = ok and type(layers) == "table" and layers[1]
+	if layer and ok2 and type(files) == "table" and #files > 0 then
+		local columns = math.ceil(layer.layerWidth / layer.tileWidth)
+		local rows = math.ceil(layer.layerHeight / layer.tileHeight)
+		if #files >= columns * rows then
+			local sx, sy = MAP_W / layer.layerWidth, MAP_H / layer.layerHeight
+			for i = 1, columns * rows do
+				local tile = map:CreateTexture(nil, "BACKGROUND", nil, 0)
+				tile:SetTexture(files[i])
+				tile:SetSize(layer.tileWidth * sx, layer.tileHeight * sy)
+				tile:SetPoint("TOPLEFT", ((i - 1) % columns) * layer.tileWidth * sx, -math.floor((i - 1) / columns) * layer.tileHeight * sy)
+			end
+			drawn = true
+		end
+	end
+	if not drawn then
+		local paper = map:CreateTexture(nil, "BACKGROUND", nil, 0)
+		paper:SetTexture(ZC.MEDIA .. "parchment")
+		paper:SetAllPoints()
+	end
+	local dim = map:CreateTexture(nil, "BACKGROUND", nil, 5)
+	dim:SetColorTexture(0.05, 0.04, 0.02, 0.18)
+	dim:SetAllPoints()
+	self.atlas = drawn
+end
+
+-- Where a zone sits on the map, in UI units from its top left.
+function Screens:Where(place)
+	local x, y = place.x, place.y
+	if self.atlas and C_Map.GetMapRectOnMap then
+		local ok, left, right, top, bottom = pcall(C_Map.GetMapRectOnMap, place.mapID, AZEROTH)
+		if ok and type(left) == "number" and right and top and bottom and right > left and bottom > top then
+			x, y = (left + right) / 2, (top + bottom) / 2
+		end
+	end
+	return x * MAP_W, -y * MAP_H
+end
+
+function Screens:MakePin(i)
+	local pin = CreateFrame("Button", nil, self.map)
+	pin:SetSize(34, 34)
+	pin:SetFrameLevel(self.map:GetFrameLevel() + 10)
+	pin.glow = pin:CreateTexture(nil, "BACKGROUND")
+	pin.glow:SetTexture(ZC.MEDIA .. "glow")
+	pin.glow:SetBlendMode("ADD")
+	pin.glow:SetPoint("CENTER")
+	pin.glow:SetSize(92, 92)
+	pin.icon = pin:CreateTexture(nil, "ARTWORK")
+	pin.icon:SetTexture(ZC.MEDIA .. "threat")
+	pin.icon:SetAllPoints()
+	pin.label = HUD.Text(pin, "GameFontHighlightSmall", nil, "CENTER")
+	pin.label:SetPoint("TOP", pin, "BOTTOM", 0, -1)
+	pin:SetScript("OnClick", function()
+		if self.flight then return end
+		self.threat = pin.threat.id
+		self:Refresh()
+	end)
+	self.pins[i] = pin
+	return pin
+end
+
+local DANGER = { { 0.5, 0.9, 0.4 }, { 0.9, 0.9, 0.3 }, { 1, 0.65, 0.2 }, { 1, 0.35, 0.2 }, { 0.9, 0.15, 0.3 } }
+local DANGER_NAMES = { "Low", "Moderate", "High", "Severe", "Dire" }
+
+function Screens:RefreshMap()
+	local campaign, data, side = self.campaign, self.campaign.data, self.side
+	if not (self.threat and campaign:Threat(self.threat)) then
+		self.threat = data.threats[1] and data.threats[1].id
+	end
+	for i, threat in ipairs(data.threats) do
+		local pin = self.pins[i] or self:MakePin(i)
+		pin.threat = threat
+		local x, y = self:Where(Data.zones[threat.zone])
+		pin:ClearAllPoints()
+		pin:SetPoint("CENTER", self.map, "TOPLEFT", x, y)
+		local color = DANGER[threat.danger]
+		pin.icon:SetVertexColor(color[1], color[2], color[3])
+		pin.glow:SetVertexColor(color[1], color[2], color[3], threat.id == self.threat and 0.95 or 0.25)
+		pin.label:SetText(Data.zones[threat.zone].zone .. "\n" .. threat.days .. (threat.days == 1 and " day" or " days"))
+		pin:Show()
+	end
+	for i = #data.threats + 1, #self.pins do self.pins[i]:Hide() end
+	if not self.flight then
+		local x, y = self:Where(Data.home[data.faction])
+		self.ship:ClearAllPoints()
+		self.ship:SetPoint("CENTER", self.map, "TOPLEFT", x, y)
+	end
+
+	for i, line in ipairs(self.news) do
+		local entry = data.news[i]
+		line:SetText(entry and ("|cff999999Day %d|r  %s"):format(entry.day, entry.text) or "")
+		line:SetTextColor(unpack(entry and COLORS[entry.color] or WHITE))
+	end
+
+	local threat = self.threat and campaign:Threat(self.threat)
+	if threat then
+		local zone, enemies = Data.zones[threat.zone], Campaign.Force(threat.danger)
+		side.title:SetText(threat.title)
+		side.zone:SetText(zone.zone)
+		side.facts:SetText(("Foes: about %d %s %s\nDanger: %s\nReward: %d gold\nFlight: %d %s\nIf ignored for %d more %s: Dread +%d"):format(
+			enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural, DANGER_NAMES[threat.danger], threat.gold,
+			threat.travel, threat.travel == 1 and "day" or "days", threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)))
+	else
+		side.title:SetText("All quiet")
+		side.zone:SetText("")
+		side.facts:SetText("No threats on the map. Wait a day, or recruit while it lasts.")
+	end
+
+	-- Forget squad members who died or are hurt.
+	for i = #self.squad, 1, -1 do
+		local fighter = campaign:Fighter(self.squad[i])
+		if not fighter or fighter.recovering > 0 then table.remove(self.squad, i) end
+	end
+	side.squadTitle:SetText(("Squad %d / %d   (click to choose)"):format(#self.squad, Campaign.SQUAD_MAX))
+	for i, row in ipairs(side.rows) do
+		local fighter = data.roster[i]
+		row:SetShown(fighter ~= nil)
+		row.fighter = fighter
+		if fighter then
+			local chosen = self:InSquad(fighter.id)
+			local hp, _, level = Campaign.Strength(fighter)
+			row.name:SetText(fighter.name)
+			row.name:SetTextColor(classColor(fighter.class))
+			row.info:SetText(fighter.recovering > 0 and ("|cffff8866hurt, %dd|r"):format(fighter.recovering)
+				or ("%s  Lv %d  %d hp"):format(Data.fighters[fighter.class].title, level, hp))
+			row.back:SetColorTexture(chosen and 0.15 or 0.1, chosen and 0.4 or 0.1, chosen and 0.18 or 0.1, chosen and 0.75 or 0.5)
+			row.mark:SetVertexColor(chosen and 0.4 or 0.25, chosen and 1 or 0.25, chosen and 0.4 or 0.25)
+			row:SetAlpha(fighter.recovering > 0 and 0.5 or 1)
+		end
+	end
+	local able, why = campaign:CanLaunch(self.threat, self.squad)
+	side.launch:SetEnabled(able and not self.flight)
+	side.wait:SetEnabled(not self.flight and not data.over)
+	if #data.roster < 4 and not self.flight then why = "Visit the Recruit tab to fill the squad." end
+	side.why:SetText(why or "")
+end
+
+function Screens:InSquad(id)
+	for i, member in ipairs(self.squad) do if member == id then return i end end
+end
+
+function Screens:ToggleSquad(fighter)
+	if not fighter or self.flight then return end
+	local index = self:InSquad(fighter.id)
+	if index then
+		table.remove(self.squad, index)
+	elseif fighter.recovering <= 0 and #self.squad < Campaign.SQUAD_MAX then
+		self.squad[#self.squad + 1] = fighter.id
+	end
+	self:Refresh()
+end
+
+function Screens:Wait()
+	if self.flight then return end
+	self.campaign:Advance(1)
+	self:Refresh()
+end
+
+-- The zeppelin crosses the map, then the battle begins.
+function Screens:Launch()
+	if self.flight or not self.campaign:CanLaunch(self.threat, self.squad) then return end
+	local threat = self.campaign:Threat(self.threat)
+	local fx, fy = self:Where(Data.home[self.campaign.data.faction])
+	local tx, ty = self:Where(Data.zones[threat.zone])
+	self.flight = { time = 0, length = 1.2 + threat.travel * 0.5, fx = fx, fy = fy, tx = tx, ty = ty, threat = threat.id }
+	self:Refresh()
+end
+
+function Screens:Update(elapsed)
+	local flight = self.flight
+	if flight then
+		flight.time = flight.time + elapsed
+		local t = math.min(1, flight.time / flight.length)
+		local smooth = t * t * (3 - 2 * t)
+		self.ship:ClearAllPoints()
+		self.ship:SetPoint("CENTER", self.map, "TOPLEFT", flight.fx + (flight.tx - flight.fx) * smooth,
+			flight.fy + (flight.ty - flight.fy) * smooth + math.sin(t * math.pi) * 26)
+		if t >= 1 then
+			self.flight = nil
+			self.game:Deploy(flight.threat, self.squad)
+		end
+	end
+	if self.preview and self.preview.waiting and self.page ~= "map" then self:CheckPreview(elapsed) end
+end
+
+---------------------------------------------------------------- roster, recruits, memorial
+function Screens:CreateList(root)
+	local page = CreateFrame("Frame", nil, root)
+	page:SetAllPoints()
+	self.listPage = page
+	local list = HUD.Panel(page, 720, 632, 0.88)
+	list:SetPoint("TOPLEFT", 14, -48)
+	list:EnableMouseWheel(true)
+	list:SetScript("OnMouseWheel", function(_, delta) self:Scroll(-delta) end)
+	list.title = HUD.Text(list, "GameFontNormal", GOLD)
+	list.title:SetPoint("TOPLEFT", 16, -15)
+	list.source = HUD.Button(list, "Mercenaries", 130, function()
+		self.hired = not self.hired
+		self.offset, self.pick = 0, nil
+		self:Refresh()
+	end)
+	list.source:SetPoint("TOPRIGHT", -14, -10)
+	list.filter = HUD.Button(list, "All classes", 130, function() self:NextClass() end)
+	list.filter:SetPoint("TOPRIGHT", -150, -10)
+	list.rows = {}
+	for i = 1, ROWS do
+		local row = CreateFrame("Button", nil, list)
+		row:SetSize(692, 42)
+		row:SetPoint("TOPLEFT", 14, -44 - (i - 1) * 45)
+		row.back = row:CreateTexture(nil, "BACKGROUND")
+		row.back:SetAllPoints()
+		row.name = HUD.Text(row, "GameFontNormal")
+		row.name:SetPoint("LEFT", 12, 0)
+		row.middle = HUD.Text(row, "GameFontHighlightSmall")
+		row.middle:SetPoint("LEFT", 230, 0)
+		row.info = HUD.Text(row, "GameFontHighlightSmall", nil, "RIGHT")
+		row.info:SetPoint("RIGHT", -12, 0)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		row:SetScript("OnClick", function() self.pick = row.person self:Refresh() end)
+		list.rows[i] = row
+	end
+	list.empty = HUD.Text(list, "GameFontHighlight", GREY, "CENTER")
+	list.empty:SetPoint("CENTER")
+	list.empty:SetWidth(480)
+	list.more = HUD.Text(list, "GameFontHighlightSmall", GREY, "CENTER")
+	list.more:SetPoint("BOTTOM", 0, 14)
+	self.list = list
+
+	local card = HUD.Panel(page, 400, 632, 0.9)
+	card:SetPoint("TOPRIGHT", -12, -48)
+	card.name = HUD.Text(card, "GameFontNormalLarge", nil, "CENTER")
+	card.name:SetPoint("TOP", 0, -16)
+	card.line = HUD.Text(card, "GameFontHighlightSmall", GREY, "CENTER")
+	card.line:SetPoint("TOP", 0, -38)
+	card.stats = HUD.Text(card, "GameFontHighlightSmall", nil, "CENTER")
+	card.stats:SetPoint("BOTTOM", 0, 138)
+	card.stats:SetWidth(370)
+	card.icons = {}
+	for i = 1, 4 do
+		local icon = CreateFrame("Button", nil, card)
+		icon:SetSize(40, 40)
+		icon.art = icon:CreateTexture(nil, "ARTWORK")
+		icon.art:SetAllPoints()
+		icon.art:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		icon:SetScript("OnEnter", function() HUD:AbilityTooltip(icon) end)
+		icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		card.icons[i] = icon
+	end
+	card.action = HUD.Button(card, "Hire", 200, function() self:Act() end)
+	card.action:SetPoint("BOTTOM", 0, 16)
+	card.action:SetHeight(34)
+	card.why = HUD.Text(card, "GameFontHighlightSmall", { 1, 0.6, 0.4 }, "CENTER")
+	card.why:SetPoint("BOTTOM", 0, 56)
+	self.card = card
+	self:CreatePreview(card)
+end
+
+function Screens:CreatePreview(card)
+	local ok, scene = pcall(CreateFrame, "ModelScene", nil, card)
+	if not (ok and scene and scene.CreateActor and scene.SetCameraOrientationByAxisVectors) then return end
+	scene:SetPoint("TOPLEFT", 20, -58)
+	scene:SetPoint("BOTTOMRIGHT", -20, 190)
+	scene:EnableMouse(false)
+	ZC.Units.Light(scene)
+	scene:SetCameraFieldOfView(0.6)
+	scene:SetCameraNearClip(0.1)
+	scene:SetCameraFarClip(100)
+	scene:SetCameraPosition(7.2, 0, 1.15)
+	local s = ZC.Camera.side
+	scene:SetCameraOrientationByAxisVectors(-1, 0, 0, 0, s, 0, 0, 0, 1)
+	if scene.SetLightDirection then scene:SetLightDirection(-0.8, 0.35, -0.49) end
+	local made, actor = pcall(scene.CreateActor, scene)
+	if not (made and actor) then return end
+	if actor.SetUseCenterForOrigin then actor:SetUseCenterForOrigin(false, false, false) end
+	actor:SetPosition(0, 0, 0)
+	actor:SetYaw(0.35)
+	self.preview = { scene = scene, actor = actor }
+end
+
+function Screens:CheckPreview(elapsed)
+	local preview = self.preview
+	preview.waiting = preview.waiting + elapsed
+	if preview.waiting > 0.3 then
+		preview.waiting = preview.actor:IsLoaded() and nil or 0
+		pcall(preview.actor.SetAnimation, preview.actor, 0)
+	end
+end
+
+function Screens:ShowModel(person)
+	local preview = self.preview
+	if not preview then return end
+	preview.scene:SetShown(person ~= nil)
+	if not person then preview.shown = nil return end
+	local display = self.game:Look(person)
+	local key = person.isPlayer and "player" or display
+	if preview.shown == key then return end
+	preview.shown, preview.waiting = key, 0
+	if person.isPlayer then pcall(preview.actor.SetModelByUnit, preview.actor, "player", false, true)
+	else pcall(preview.actor.SetModelByCreatureDisplayID, preview.actor, display) end
+end
+
+local CLASSES = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }
+function Screens:NextClass()
+	local at = 0
+	for i, class in ipairs(CLASSES) do if class == self.class then at = i end end
+	self.class = CLASSES[at + 1]
+	self.offset, self.pick = 0, nil
+	self:Refresh()
+end
+
+function Screens:People()
+	local data = self.campaign.data
+	if self.page == "roster" then return data.roster end
+	if self.page == "memorial" then return data.fallen end
+	local source = (self.hired or #Guild.members == 0) and Data.Mercenaries(data.faction, data.day) or Guild.members
+	local people = {}
+	for _, person in ipairs(source) do
+		if (not self.class or person.class == self.class) and not self.campaign:IsKnown(person.name) then people[#people + 1] = person end
+	end
+	return people
+end
+
+function Screens:Scroll(step)
+	local most = math.max(0, #self:People() - ROWS)
+	self.offset = math.max(0, math.min(most, self.offset + step * 3))
+	self:Refresh()
+end
+
+function Screens:RefreshList()
+	local data, list, card = self.campaign.data, self.list, self.card
+	local people = self:People()
+	local recruiting = self.page == "recruit"
+	for _, fighter in ipairs(data.roster) do Guild:Complete(fighter) end
+	local hired = self.hired or #Guild.members == 0
+	list.source:SetShown(recruiting and #Guild.members > 0)
+	list.source:SetText(hired and "Guildies" or "Mercenaries")
+	list.filter:SetShown(recruiting)
+	list.filter:SetText(self.class and Data.fighters[self.class].title .. "s" or "All classes")
+	list.title:SetText(self.page == "roster" and ("Your crew  (%d / %d)"):format(#people, Campaign.ROSTER_MAX)
+		or self.page == "memorial" and ("The fallen  (%d)"):format(#people)
+		or hired and "Mercenaries looking for work today" or ("Your guild  (%d available)"):format(#people))
+
+	local found = false
+	for _, person in ipairs(people) do if self.pick and person.name == self.pick.name then self.pick, found = person, true end end
+	if not found then self.pick = people[1] end
+	self.offset = math.max(0, math.min(self.offset, #people - ROWS))
+	for i, row in ipairs(list.rows) do
+		local person = people[i + self.offset]
+		row:SetShown(person ~= nil)
+		row.person = person
+		if person then
+			row.name:SetText(person.name)
+			row.name:SetTextColor(classColor(person.class))
+			row.middle:SetText(describe(person))
+			local picked = person == self.pick
+			row.back:SetColorTexture(picked and 0.3 or 0.1, picked and 0.25 or 0.1, 0.1, picked and 0.8 or 0.5)
+			if recruiting then
+				row.info:SetText(person.hired and "Mercenary" or ("Level %d%s"):format(person.level, person.online and "   |cff66ff66online|r" or ""))
+			elseif self.page == "memorial" then
+				row.info:SetText(("Day %d, %s, slain by %s"):format(person.died, person.where, person.killer))
+			else
+				local _, _, level = Campaign.Strength(person)
+				row.info:SetText(("Level %d     %d missions     %d kills     %s"):format(level, person.missions, person.kills,
+					person.recovering > 0 and ("|cffff8866hurt, %d days|r"):format(person.recovering) or "|cff88ff88ready|r"))
+			end
+		end
+	end
+	list.empty:SetText(#people > 0 and "" or self.page == "memorial" and "No one has been lost. Yet."
+		or self.page == "roster" and "No crew. Visit the Recruit tab." or "No one to recruit here right now.")
+	list.more:SetText(#people > ROWS and ("%d to %d of %d, scroll for more"):format(self.offset + 1, self.offset + ROWS, #people) or "")
+
+	-- The card on the right.
+	local person = self.pick
+	self:ShowModel(person)
+	card.action:SetShown(recruiting or self.page == "memorial")
+	card.why:SetText("")
+	for _, icon in ipairs(card.icons) do icon:Hide() end
+	if person then
+		local def = Data.fighters[person.class]
+		card.name:SetText(person.name)
+		card.name:SetTextColor(classColor(person.class))
+		card.line:SetText(describe(person))
+		local hp, aim, level = Campaign.Strength({ class = person.class, xp = person.xp or 0 })
+		local stats = ("Health %d     Aim %d     Move %d     Armor %d     Dodge %d"):format(hp, aim, def.move, def.armor, def.dodge)
+		if person.xp then
+			local needed = Campaign.LEVELS[level + 1]
+			stats = stats .. ("\nLevel %d     Experience %d%s"):format(level, person.xp, needed and " / " .. needed or "")
+		end
+		card.stats:SetText(stats)
+		local shown = math.min(4, #def.abilities - 2)
+		for i = 1, shown do
+			local icon = card.icons[i]
+			icon.ability = Data.abilities[def.abilities[i]]
+			icon.art:SetTexture("Interface\\Icons\\" .. icon.ability.icon)
+			icon:ClearAllPoints()
+			icon:SetPoint("BOTTOM", (i - (shown + 1) / 2) * 48, 84)
+			icon:Show()
+		end
+	else
+		card.name:SetText("")
+		card.line:SetText("")
+		card.stats:SetText("")
+	end
+	if recruiting then
+		card.action:SetText(("Hire for %d gold"):format(Campaign.HIRE_COST))
+		local able, why = false, nil
+		if person then able, why = self.campaign:CanHire(person) end
+		card.action:SetEnabled(able and true or false)
+		card.why:SetText(why or "")
+	elseif self.page == "memorial" then
+		card.action:SetEnabled(true)
+		card.action:SetText(self.armed and "Really? This erases everything" or "Abandon this campaign")
+	end
+end
+
+function Screens:Act()
+	if self.page == "recruit" and self.pick then
+		self.campaign:Hire(self.pick)
+		self:Refresh()
+	elseif self.page == "memorial" then
+		if not self.armed then self.armed = true self:Refresh() return end
+		self.armed = nil
+		self.game:NewCampaign()
+	end
+end
+
+---------------------------------------------------------------- the end
+function Screens:CreateOver(root)
+	local over = HUD.Panel(root, 460, 280, 0.97)
+	over:SetPoint("CENTER")
+	over:SetFrameLevel(root:GetFrameLevel() + 60)
+	over.title = HUD.Text(over, "GameFontNormalHuge", { 1, 0.3, 0.25 }, "CENTER")
+	over.title:SetPoint("TOP", 0, -26)
+	over.title:SetText("The campaign is lost")
+	over.body = HUD.Text(over, "GameFontHighlight", nil, "CENTER")
+	over.body:SetPoint("TOP", 0, -70)
+	over.body:SetWidth(400)
+	over.again = HUD.Button(over, "Begin anew", 180, function() self.game:NewCampaign() end)
+	over.again:SetPoint("BOTTOM", 0, 22)
+	over.again:SetHeight(32)
+	self.over = over
+end
+
+function Screens:RefreshOver()
+	local data = self.campaign.data
+	local t = data.tally
+	self.over.body:SetText(table.concat({
+		data.over == "dread" and "Dread has swallowed Azeroth. No one answers the horn." or "The crew is gone, and so is the gold.",
+		"", ("You held out until day %d."):format(data.day),
+		("Threats beaten: %d     Lost: %d     Ignored: %d"):format(t.won, t.lost, t.ignored),
+		("Enemies slain: %d     Fallen: %d"):format(t.kills, #data.fallen),
+	}, "\n"))
+end

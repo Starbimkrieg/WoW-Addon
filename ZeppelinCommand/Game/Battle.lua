@@ -9,7 +9,12 @@ ZC.Battle = Battle
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 
 ---------------------------------------------------------------- setup
--- options: map, faction ("Alliance"/"Horde"), random (function like math.random), plain (no clutter changes)
+-- options:
+--   map, biome: keys into Data.maps and Data.biomes
+--   squad: list of fighters { class = key, name, hp, maxHp, aim, display, id, isPlayer }, up to four
+--   foes, tribe: key into Data.foes, and the name in front of each enemy's title
+--   enemies, level: how many enemies, and how seasoned (1 is normal)
+--   random: function like math.random. plain: no clutter changes.
 function Battle.New(options)
 	options = options or {}
 	local self = setmetatable({}, Battle)
@@ -18,26 +23,47 @@ function Battle.New(options)
 	self.side, self.round = "player", 1
 	self.podAwake = {}
 	self.stats = { damage = 0, kills = 0, shots = 0, hits = 0 }
+	self.mapKey = options.map or "ruins"
+	self.biome = options.biome or "jungle"
+	self.foes, self.tribe = options.foes or "trolls", options.tribe or "Gurubashi"
+	self.place = options.place or Data.maps[self.mapKey].name
 
-	local source = Data.maps[options.map or "ruins"]
-	self.source = source
+	local source = Data.maps[self.mapKey]
 	-- Random clutter may not wall anyone off; reroll, then fall back to the plain map.
 	for attempt = 1, 20 do
 		self:BuildMap(source, options.plain or attempt == 20)
 		if self:Connected(source) then break end
 	end
 
-	local faction = options.faction == "Horde" and "Horde" or "Alliance"
-	for i, id in ipairs(Data.squad) do
-		local look = Data.fighters[id][faction]
-		local unit = self:AddUnit(id, "player", source.squad[i][1], source.squad[i][2])
-		unit.name, unit.display = look.name, look.display
+	local squad = options.squad
+	if not squad then
+		squad = {}
+		for i, id in ipairs(Data.squad) do
+			local look = Data.fighters[id][options.faction == "Horde" and "Horde" or "Alliance"]
+			squad[i] = { class = id, name = look.name, display = look.display }
+		end
 	end
-	local seen = {}
-	for _, entry in ipairs(source.enemies) do
-		local unit = self:AddUnit(entry[1], "enemy", entry[2], entry[3])
-		unit.pod = entry.pod
-		unit.name = Data.fighters[entry[1]].title
+	for i, fighter in ipairs(squad) do
+		local unit = self:AddUnit(fighter.class, "player", source.squad[i][1], source.squad[i][2])
+		unit.name, unit.display = fighter.name, fighter.display
+		unit.fighter, unit.isPlayer = fighter.id, fighter.isPlayer
+		unit.maxHp = fighter.maxHp or unit.maxHp
+		unit.hp = fighter.hp or unit.maxHp
+		unit.aim = fighter.aim or unit.aim
+		unit.kills = 0
+	end
+
+	local seen, level = {}, options.level or 1
+	for i = 1, math.min(options.enemies or 5, 6) do
+		local pod = (i - 1) % 2 + 1
+		local slot = source.pods[pod][floor((i + 1) / 2)]
+		local unit = self:AddUnit(Data.foes[self.foes].order[i], "enemy", slot[1], slot[2])
+		unit.pod = pod
+		unit.maxHp = unit.maxHp + (level - 1)
+		unit.hp = unit.maxHp
+		unit.aim = unit.aim + (level - 1) * 2
+		unit.bonus = floor((level - 1) / 3)
+		unit.name = self.tribe .. " " .. unit.def.title
 		seen[unit.name] = (seen[unit.name] or 0) + 1
 		if seen[unit.name] > 1 then unit.name = unit.name .. " " .. seen[unit.name] end
 	end
@@ -45,16 +71,77 @@ function Battle.New(options)
 	return self
 end
 
+---------------------------------------------------------------- saving
+-- Plain data only: no functions, and nothing that belongs to Data.
+function Battle:Save()
+	local saved = {}
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over" }) do
+		saved[key] = self[key]
+	end
+	saved.units, saved.traps, saved.tiles = {}, {}, {}
+	for i, unit in ipairs(self.units) do
+		local copy = {}
+		for key, value in pairs(unit) do
+			if key ~= "def" and key ~= "abilities" then copy[key] = value end
+		end
+		saved.units[i] = copy
+	end
+	for key, trap in pairs(self.traps) do
+		saved.traps[key] = { x = trap.x, y = trap.y, side = trap.side, ability = trap.ability.id, owner = trap.owner and trap.owner.id }
+	end
+	for x = 1, self.map.width do
+		saved.tiles[x] = {}
+		for y = 1, self.map.height do
+			local tile = self.map.tiles[x][y]
+			saved.tiles[x][y] = { height = tile.height, ground = tile.ground, fire = tile.fire,
+				object = tile.object and tile.object.kind, hp = tile.object and tile.object.hp }
+		end
+	end
+	return saved
+end
+
+function Battle.Restore(saved, random)
+	local self = setmetatable({}, Battle)
+	for key, value in pairs(saved) do self[key] = value end
+	self.tiles = nil
+	self.random, self.events = random or math.random, {}
+	self.source = Data.maps[self.mapKey]
+	self.map = { width = #saved.tiles, height = #saved.tiles[1], tiles = {} }
+	for x = 1, self.map.width do
+		self.map.tiles[x] = {}
+		for y = 1, self.map.height do
+			local tile = saved.tiles[x][y]
+			local copy = { height = tile.height, ground = tile.ground, fire = tile.fire }
+			if tile.object then
+				copy.object = self:MakeObject(tile.object)
+				copy.object.hp = tile.hp
+			end
+			self.map.tiles[x][y] = copy
+		end
+	end
+	self.units = {}
+	for i, copy in ipairs(saved.units) do
+		local unit = {}
+		for key, value in pairs(copy) do unit[key] = value end
+		unit.def = Data.fighters[unit.type]
+		unit.abilities = unit.def.abilities
+		self.units[i] = unit
+	end
+	self.traps = {}
+	for key, trap in pairs(saved.traps) do
+		self.traps[key] = { x = trap.x, y = trap.y, side = trap.side, ability = Data.abilities[trap.ability], owner = self.units[trap.owner] }
+	end
+	return self
+end
+
 function Battle:BuildMap(source, plain)
+	self.source = source
 	local map = { width = #source.heights[1], height = #source.heights, tiles = {} }
 	self.map = map
-	local letters = { C = "crate", K = "keg", R = "rubble", S = "ruin", T = "palm" }
+	local letters = { C = "crate", K = "keg", R = "rubble", S = "ruin", T = "tree" }
 	local reserved = {}
-	for _, list in ipairs({ source.squad, source.enemies }) do
-		for _, entry in ipairs(list) do
-			local offset = type(entry[1]) == "string" and 1 or 0
-			reserved[Rules.Key(entry[1 + offset], entry[2 + offset])] = true
-		end
+	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2] }) do
+		for _, spot in ipairs(list) do reserved[Rules.Key(spot[1], spot[2])] = true end
 	end
 	for x = 1, map.width do
 		map.tiles[x] = {}
@@ -63,7 +150,7 @@ function Battle:BuildMap(source, plain)
 			local height = tonumber(source.heights[row]:sub(x, x))
 			local letter = source.props[row]:sub(x, x)
 			local tile = { height = height, ground = height > 1 and "stone" or "grass" }
-			if height == 1 and x >= 8 then tile.ground = "stone" end
+			if self.mapKey == "ruins" and height == 1 and x >= 8 then tile.ground = "stone" end
 			if letter == "," then tile.ground = "dirt" elseif letter == "w" then tile.ground = "water" end
 			local kind = letters[letter]
 			if not plain then
@@ -85,11 +172,10 @@ end
 function Battle:Connected(source)
 	local start = source.squad[1]
 	local nodes = Rules.Flood(self.map, start[1], start[2], 99, function() return nil end)
-	for _, entry in ipairs(source.squad) do
-		if not nodes[Rules.Key(entry[1], entry[2])] then return false end
-	end
-	for _, entry in ipairs(source.enemies) do
-		if not nodes[Rules.Key(entry[2], entry[3])] then return false end
+	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2] }) do
+		for _, spot in ipairs(list) do
+			if not nodes[Rules.Key(spot[1], spot[2])] then return false end
+		end
 	end
 	return true
 end
@@ -140,6 +226,7 @@ function Battle:Sees(a, b)
 end
 
 function Battle:MoveAllowance(unit)
+	if unit.status.root then return 0 end
 	local move = unit.move
 	if unit.status.chill then move = move - 3 end
 	return max(2, move)
@@ -278,7 +365,7 @@ function Battle:WakePod(pod, spotter)
 	if self.podAwake[pod] then return end
 	self.podAwake[pod] = true
 	self:Emit({ type = "alert", unit = spotter, x = spotter.x, y = spotter.y })
-	self:Log("Gurubashi trolls spotted!", "warn")
+	self:Log(self.tribe .. " " .. Data.foes[self.foes].plural .. " spotted!", "warn")
 	local group = {}
 	for _, unit in ipairs(self:Living("enemy")) do
 		if unit.pod == pod then
@@ -313,6 +400,11 @@ function Battle:Hurt(target, amount, info)
 	})
 	if target.hp <= 0 then
 		target.dead = true
+		local killer = self.credit
+		if killer and killer.side ~= target.side then
+			killer.kills = (killer.kills or 0) + 1
+			target.killer = killer.name
+		end
 		if target.side == "enemy" then self.stats.kills = self.stats.kills + 1 end
 		self:Emit({ type = "death", unit = target, x = target.x, y = target.y, visible = target.visible })
 		if target.side == "player" then
@@ -371,6 +463,7 @@ end
 ---------------------------------------------------------------- attacks
 function Battle:Resolve(attacker, target, ability, reaction)
 	local odds = Rules.HitChance(self.map, attacker, target, ability, nil, nil, reaction)
+	self.credit = attacker
 	if not reaction then target.assailed = (target.assailed or 0) + 1 end
 	local hit = self.random(100) <= odds.chance
 	local crit = hit and self.random(100) <= odds.crit
@@ -385,7 +478,7 @@ function Battle:Resolve(attacker, target, ability, reaction)
 	})
 	local verb = reaction and " (reaction)" or ""
 	if hit then
-		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0)
+		local amount = self:Roll(ability.damage) + (attacker.enraged and 2 or 0) + (attacker.bonus or 0)
 		if crit then amount = floor(amount * 1.5 + 0.5) end
 		self:Log(("%s%s hits %s%s (%d%%)."):format(
 			attacker.name, verb, target.name, crit and " critically" or "", odds.chance))
@@ -398,6 +491,20 @@ function Battle:Resolve(attacker, target, ability, reaction)
 			if ability.daze then
 				target.status.daze = ability.daze
 				self:Emit({ type = "status", unit = target, text = "Dazed", visible = target.visible })
+			end
+			if ability.stun then
+				target.status.stun = ability.stun
+				target.status.overwatch = nil
+				self:Emit({ type = "status", unit = target, text = "Stunned", visible = target.visible })
+			end
+			if ability.root then
+				target.status.root = ability.root
+				self:Emit({ type = "status", unit = target, text = "Rooted", visible = target.visible })
+			end
+			if ability.dot then
+				target.status.dot = ability.dot[1]
+				target.dotDamage, target.dotOwner = ability.dot[2], attacker.id
+				self:Emit({ type = "status", unit = target, text = ability.name, visible = target.visible })
 			end
 		end
 	else
@@ -434,6 +541,7 @@ function Battle:Use(unit, id, target, x, y)
 	local ability = Data.abilities[id]
 	if not self:Usable(unit, id) then return false end
 	local kind = ability.kind
+	self.credit = unit
 
 	if kind == "attack" and not target and x then
 		if not self:CanShootObject(unit, ability, x, y) then return false end
@@ -463,7 +571,7 @@ function Battle:Use(unit, id, target, x, y)
 	elseif kind == "trap" then
 		if not x or not self:CanTargetTile(unit, ability, x, y) then return false end
 		self:Spend(unit, ability)
-		self.traps[Rules.Key(x, y)] = { x = x, y = y, side = unit.side, ability = ability }
+		self.traps[Rules.Key(x, y)] = { x = x, y = y, side = unit.side, ability = ability, owner = unit }
 		self:Emit({ type = "cast", unit = unit, ability = ability, x = unit.x, y = unit.y, tx = x, ty = y, visible = true })
 		self:Emit({ type = "trap", x = x, y = y, on = true })
 		self:Log(unit.name .. " hides an explosive trap.")
@@ -495,6 +603,8 @@ function Battle:Use(unit, id, target, x, y)
 			unit.status.overwatch = true
 		elseif id == "hunker" then
 			unit.status.hunker = true
+		elseif id == "evasion" then
+			unit.status.evade = true
 		elseif id == "taunt" then
 			unit.status.bulwark = true
 			for _, enemy in ipairs(self:Living(other(unit.side))) do
@@ -516,6 +626,7 @@ end
 function Battle:Scorch(unit)
 	local tile = Rules.Tile(self.map, unit.x, unit.y)
 	if tile.fire and not unit.dead then
+		self.credit = nil
 		self:Log(unit.name .. " is burned by the flames.", unit.side == "player" and "bad" or nil)
 		self:Hurt(unit, 2, { pure = true })
 	end
@@ -528,6 +639,7 @@ function Battle:SpringTrap(unit)
 	self.traps[key] = nil
 	self:Emit({ type = "trap", x = trap.x, y = trap.y, on = false })
 	self:Log(unit.name .. " springs the trap!", "good")
+	self.credit = trap.owner
 	self:Explode(trap.x, trap.y, trap.ability.radius, trap.ability.damage, trap.ability.objectDamage,
 		trap.ability.ignite, trap.side)
 end
@@ -645,8 +757,17 @@ function Battle:BeginSide(side)
 	for _, unit in ipairs(self:Living(side)) do
 		unit.ap = 2
 		unit.acted = nil
-		unit.status.overwatch, unit.status.hunker, unit.status.bulwark = nil, nil, nil
+		unit.status.overwatch, unit.status.hunker, unit.status.bulwark, unit.status.evade = nil, nil, nil, nil
+		if unit.status.stun then
+			unit.status.stun, unit.ap = nil, 0
+			self:Emit({ type = "status", unit = unit, text = "Stunned", visible = unit.visible })
+		end
 		for id, turns in pairs(unit.cooldowns) do unit.cooldowns[id] = turns > 1 and turns - 1 or nil end
+		if unit.status.dot then
+			unit.status.dot = unit.status.dot > 1 and unit.status.dot - 1 or nil
+			self.credit = self.units[unit.dotOwner]
+			self:Hurt(unit, unit.dotDamage, { pure = true })
+		end
 		self:Scorch(unit)
 	end
 	self:UpdateSight()
@@ -657,7 +778,7 @@ function Battle:EndSide()
 	if self.over then return end
 	for _, unit in ipairs(self:Living(self.side)) do
 		unit.ap = 0
-		for _, name in ipairs({ "chill", "daze" }) do
+		for _, name in ipairs({ "chill", "daze", "root" }) do
 			local left = unit.status[name]
 			if left then unit.status[name] = left > 1 and left - 1 or nil end
 		end

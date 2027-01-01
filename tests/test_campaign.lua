@@ -1,0 +1,126 @@
+-- Campaign rules, saving, and whole campaigns played by the scripted player.
+local ZC = {}
+for _, file in ipairs({ "Rules", "Data", "Battle", "AI", "Campaign" }) do
+	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
+end
+local Data, Battle, Campaign = ZC.Data, ZC.Battle, ZC.Campaign
+local _, play, run = assert(loadfile(ROOT .. "/tests/bot.lua"))(ZC)
+local function eq(a, b, what) assert(a == b, (what or "") .. ": expected " .. tostring(b) .. ", got " .. tostring(a)) end
+
+-- what WoW's saved variables do to a table: plain data only, no shared references
+local function disk(value)
+	local kind = type(value)
+	if kind ~= "table" then
+		assert(kind == "number" or kind == "string" or kind == "boolean", "cannot save a " .. kind)
+		return value
+	end
+	assert(not getmetatable(value), "cannot save an object")
+	local copy = {}
+	for k, v in pairs(value) do copy[disk(k)] = disk(v) end
+	return copy
+end
+
+math.randomseed(5)
+local c = Campaign.New({ faction = "Horde", player = { name = "Me", class = "mage", race = "Troll", sex = 2 } })
+eq(#c.data.roster, 1) eq(#c.data.threats, 2)
+assert(c:Hire({ name = "Bob", class = "rogue", race = "Orc", sex = 2 }))
+eq(c.data.gold, Campaign.START_GOLD - Campaign.HIRE_COST)
+assert(not c:Hire({ name = "Bob", class = "rogue" }), "no one is hired twice")
+c.data.gold = 10
+assert(not c:Hire({ name = "Ann", class = "druid" }), "hiring costs gold")
+
+-- a mission: travel takes days, the dead are gone for good, the living learn and heal
+local threat = c.data.threats[1]
+local day = c.data.day
+assert(not c:CanLaunch(threat.id, {}) and not c:CanLaunch(threat.id, { c.data.roster[1].id, c.data.roster[1].id }))
+local b = assert(c:Launch(threat.id, { c.data.roster[1].id, c.data.roster[2].id }))
+eq(c.data.day, day + threat.travel)
+assert(not c:CanLaunch(threat.id, { 1 }), "one mission at a time")
+eq(#b.units, 2 + Campaign.Force(threat.danger))
+b.units[1].dead, b.units[1].hp, b.units[1].killer = true, 0, "Gurubashi Berserker"
+b.units[2].hp, b.units[2].kills = 3, 4
+b.over = "victory"
+local gold = c.data.gold
+local report = c:Finish(b)
+eq(c.data.gold, gold + threat.gold) eq(#c.data.fallen, 1) eq(#c.data.roster, 1)
+eq(c.data.fallen[1].name, "Me") eq(c.data.fallen[1].killer, "Gurubashi Berserker")
+assert(c:IsKnown("Me") and not c:CanHire({ name = "Me" }), "the dead stay dead")
+eq(report.raised[1].level, 2) assert(c.data.roster[1].recovering > 0)
+eq(#c:Ready(), 0)
+c:Advance(7)
+eq(c.data.roster[1].recovering, 0, "healed")
+eq(Campaign.Strength(c.data.roster[1]), 10, "level 2 rogue")
+
+-- losing: ignored threats fill the dread meter; an empty crew with no gold ends it too
+math.randomseed(9)
+local idle = Campaign.New({ player = { name = "Me", class = "mage" } })
+idle:Advance(400)
+eq(idle.data.over, "dread") assert(idle.data.day < 80, "doom comes in reasonable time: day " .. idle.data.day)
+idle = Campaign.New({})
+idle.data.gold = 20
+assert(idle:CheckLost() and idle.data.over == "crew")
+
+-- saving mid-battle, at every kind of moment, changes nothing that follows
+for seed = 1, 12 do
+	math.randomseed(seed)
+	local one = Battle.New({ biome = "fel", foes = "undead", tribe = "Scourge", map = ({ "ruins", "hollow", "graves" })[seed % 3 + 1],
+		squad = { { class = "hunter", name = "A", id = 1 }, { class = "warlock", name = "B", id = 2 }, { class = "druid", name = "C", id = 3 }, { class = "paladin", name = "D", id = 4 } } })
+	for _ = 1, seed % 4 do
+		for _, u in ipairs(one:Living("player")) do play(u, one) end
+		one:EndSide()
+		if one.side == "enemy" then one:StepEnemy() end
+		if seed % 2 == 0 then while one.side == "enemy" and not one.over do one:StepEnemy() end end
+	end
+	local two = Battle.Restore(disk(one:Save()))
+	local function finish(battle)
+		math.randomseed(seed)
+		while battle.side == "enemy" and not battle.over do battle:StepEnemy() end
+		run(battle)
+		local line = { tostring(battle.over), battle.round }
+		for _, u in ipairs(battle.units) do line[#line + 1] = u.name .. u.x .. "," .. u.y .. ":" .. u.hp .. ":" .. (u.kills or 0) end
+		return table.concat(line, " ")
+	end
+	eq(finish(two), finish(one), "restored battle " .. seed)
+end
+c.data.mission = nil
+local again = assert(Campaign.Load(disk(c.data)))
+eq(again.data.day, c.data.day)
+eq(Campaign.Load({ version = 99 }), nil)
+
+-- whole campaigns
+local classes = { "warrior", "hunter", "mage", "priest", "paladin", "rogue", "shaman", "warlock", "druid" }
+local days, won, lost, dead, lasted = 0, 0, 0, 0, 0
+local games = 16
+for seed = 1, games do
+	math.randomseed(seed)
+	local g = Campaign.New({ faction = "Alliance", player = { name = "Me", class = classes[seed % 9 + 1] } })
+	local n = 0
+	while not g.data.over and g.data.day < 60 do
+		while #g.data.roster < 7 do
+			n = n + 1
+			if not g:Hire({ name = "Recruit" .. n, class = classes[math.random(9)] }) then break end
+		end
+		local ready = g:Ready()
+		table.sort(ready, function(a, b) if a.xp ~= b.xp then return a.xp > b.xp end return a.id < b.id end)
+		local best
+		for _, t in ipairs(g.data.threats) do if not best or t.danger < best.danger then best = t end end
+		if best and (#ready >= 4 or (#ready >= 3 and best.days <= 1)) then
+			local squad = {}
+			for i = 1, math.min(4, #ready) do squad[i] = ready[i].id end
+			local battle = g:Launch(best.id, squad)
+			if battle then
+				run(battle)
+				if not battle.over then battle.over = "victory" end
+				assert(g:Finish(battle))
+			end
+		else
+			g:Advance(1)
+		end
+		disk(g.data)
+		assert(#g.data.threats <= Campaign.THREATS_MAX and g.data.gold >= 0 and #g.data.roster <= Campaign.ROSTER_MAX)
+	end
+	days, won, lost, dead = days + g.data.day, won + g.data.tally.won, lost + g.data.tally.lost, dead + #g.data.fallen
+	if not g.data.over then lasted = lasted + 1 end
+end
+print(("      campaigns: %.0f days, %.1f won, %.1f lost, %.1f fallen each; %d/%d alive at day 60"):format(
+	days / games, won / games, lost / games, dead / games, lasted, games))

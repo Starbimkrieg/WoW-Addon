@@ -1,14 +1,16 @@
 # Zeppelin Command
 
 Turn-based squad tactics inside World of Warcraft: Forever, for flights and dungeon queues.
-Version 0.1 is a single playable battle: four champions against Gurubashi trolls.
+Recruit guildies (they don't need the addon), fly them by zeppelin to threats around Azeroth, and keep
+Dread from swallowing the world. The dead stay dead, and a lost campaign starts over from day one.
+Progress is kept per character and saved by logging out or `/reload`, even in the middle of a battle.
 
 ## Install
 
 Copy the `ZeppelinCommand` folder into `World of Warcraft\_forever_\Interface\AddOns`, restart the
 game (or `/reload`), then type `/zc`.
 
-Commands: `/zc new`, `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
+Commands: `/zc skirmish` (a one-off fight outside the campaign), `/zc camp` (back from it), `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
 `/zc debug`.
 
 ## Layout
