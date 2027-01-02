@@ -8,7 +8,7 @@ missions, and have their weapons upgraded from recipes their enemies carry.
 Trolls, furbolgs, undead, satyrs, ogres, silithid, Dark Iron dwarves and dragonkin each fight their own way. Missions
 range from clearing an area to freeing captives, stopping rituals and holding out against waves. You place your squad before each battle.
 Enemies rally against a guild that grows strong: more of them, tougher, and led by elites with traits. Every victory brings you
-closer to the lair of the final boss (Hakkar or Onyxia, drawn at random): beat him and the campaign is won.
+closer to the lair of the final boss (Hakkar, Onyxia, Emperor Thaurissan or King Gordok, drawn at random): win there and the campaign is won.
 Gold builds up the guild hall: better healing, pay, loot and recruits, a fifth seat on the zeppelin, and totems,
 and class blessings to take along.
 Progress is kept per character and saved by logging out or `/reload`, even in the middle of a battle.
@@ -18,7 +18,7 @@ Progress is kept per character and saved by logging out or `/reload`, even in th
 Copy the `ZeppelinCommand` folder into `World of Warcraft\_forever_\Interface\AddOns`, restart the
 game (or `/reload`), then type `/zc`.
 
-Commands: `/zc skirmish` (a one-off fight outside the campaign; add `satyrs`, `ogres`, `silithid`, `dwarves`, `dragonkin`, `rescue`, `ritual`, `hold`, `hakkar` or `onyxia` to choose), `/zc camp` (back from it), `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
+Commands: `/zc skirmish` (a one-off fight outside the campaign; add `satyrs`, `ogres`, `silithid`, `dwarves`, `dragonkin`, `rescue`, `ritual`, `hold`, `hakkar`, `onyxia`, `thaurissan` or `gordok` to choose), `/zc camp` (back from it), `/zc scale 0.9`, `/zc tokens` (portraits instead of 3D models), `/zc sound`,
 `/zc debug`.
 
 ## Layout

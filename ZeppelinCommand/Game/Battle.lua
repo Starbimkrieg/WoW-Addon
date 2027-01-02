@@ -92,6 +92,10 @@ function Battle.New(options)
 	if self.boss then
 		local boss = self:AddFoe(Data.bosses[self.boss].unit, source.boss[1], source.boss[2])
 		boss.pod, boss.name = 3, Data.bosses[self.boss].name
+		for _, who in ipairs(Data.bosses[self.boss].court or {}) do
+			local friend = self:AddFoe(who[1], self:FreeSpot(who[2], who[3]))
+			friend.pod, friend.name = 3, friend.def.title
+		end
 	end
 	local support = options.support or {}
 	self.totem, self.blessing, self.water = support.totem, support.blessing, support.water
@@ -382,7 +386,7 @@ function Battle:Objective()
 		local captive = self:Captive()
 		if captive then return ("Reach %s before round %d."):format(captive.name, Battle.EXECUTION) end
 	elseif self.mission == "ritual" and self:Find(function(unit) return unit.type == "ritual_stone" end) then
-		return "Destroy the ritual stone. It keeps calling enemies."
+		return "Destroy the ritual totem. It keeps calling enemies."
 	elseif self.mission == "hold" and #self.waves > 0 then
 		return ("Hold the line: %d more %s."):format(#self.waves, #self.waves == 1 and "wave" or "waves")
 	end
@@ -655,7 +659,12 @@ function Battle:Hurt(target, amount, info)
 		self:Emit({ type = "status", unit = target, text = "Immune", visible = target.visible })
 		return
 	end
+	if target.status.aflame then
+		self:Emit({ type = "status", unit = target, text = "Shielded by flame", visible = target.visible })
+		return
+	end
 	if target.status.sleep and amount > 0 then target.status.sleep = nil end
+	if target.status.reeling and not info.pure then amount = amount + 2 end
 	if not info.pure then
 		local armor = target.armor + (target.status.bulwark and 2 or 0)
 		if armor > 0 then amount = max(1, amount - armor) end
@@ -690,6 +699,7 @@ function Battle:Hurt(target, amount, info)
 		end
 		if target.side == "enemy" then self.stats.kills = self.stats.kills + 1 end
 		self:Emit({ type = "death", unit = target, x = target.x, y = target.y, visible = target.visible })
+		if self.boss and ZC.Bosses[self.boss].Death then ZC.Bosses[self.boss].Death(self, self:Boss(), target) end
 		if target.side == "player" then
 			self:Log(target.name .. " has fallen.", "bad")
 		else
@@ -753,22 +763,27 @@ function Battle:Ignite(x, y, turns)
 	self:Emit({ type = "fire", x = x, y = y, on = true })
 end
 
--- The marked ground goes up in flames. Only the squad is hurt by it.
-function Battle:Erupt(source)
+-- The marked ground is struck. Only the squad is hurt by it. Returns everyone it caught.
+-- bolt: what it looks like; only fire leaves flames. smash: damage to props, 3 if left out.
+function Battle:Erupt(source, bolt, smash)
+	bolt = bolt or "fire"
 	local tiles, hit = self.marked, {}
 	self.marked = nil
-	self:Emit({ type = "erupt", tiles = tiles })
+	local caught = {}
+	self:Emit({ type = "erupt", tiles = tiles, bolt = bolt })
 	for i, spot in ipairs(tiles) do
 		hit[Rules.Key(spot.x, spot.y)] = true
-		self:DamageObject(spot.x, spot.y, 3)
-		if i % 4 == 0 then self:Ignite(spot.x, spot.y, 1) end
+		self:DamageObject(spot.x, spot.y, smash or 3)
+		if bolt == "fire" and i % 4 == 0 then self:Ignite(spot.x, spot.y, 1) end
 	end
 	for _, unit in ipairs(self:Living("player")) do
 		if hit[Rules.Key(unit.x, unit.y)] then
 			self.credit = source
 			self:Hurt(unit, self.markedDamage + (source.bonus or 0))
+			caught[#caught + 1] = unit
 		end
 	end
+	return caught
 end
 
 -- Will this tile erupt before the squad's next turn?

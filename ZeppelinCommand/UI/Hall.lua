@@ -18,7 +18,6 @@ local FURNITURE = {
 	tavern = { { 9, 6, "barrel", 1 }, { 9, 7, "barrel", 2 } },
 	dock = { { 9, 2, "keg", 1 } },
 	scrying = { { 1, 6, "orb", 1 } },
-	totems = { { 5, 8, "totem", 1 } },
 	blessings = { { 7, 8, "soulwell", 1 } },
 	warroom = { { 7, 2, "wartable", 1 } },
 }
@@ -51,8 +50,6 @@ function Screens:HallMap()
 			if campaign:Level(id) >= prop[4] then map.tiles[prop[1]][prop[2]].object = { kind = prop[3] } end
 		end
 	end
-	local totem = campaign:Totem()
-	if totem then map.tiles[5][8].tint = totem.color end
 	return map
 end
 
@@ -114,6 +111,12 @@ function Screens:EnterHall()
 	for _, fighter in ipairs(campaign.data.roster) do keep[fighter.name] = true end
 	ZC.Wardrobe:Trim(keep)
 	Units:Load({ map = map, units = self:HallCrew(), peaceful = true })
+	-- The totem circle: every totem the guild has, the chosen one the tallest.
+	local totems, chosen = campaign:Totems(), campaign:Totem()
+	for i, totem in ipairs(totems) do
+		Units:AddProp({ display = totem.display, x = 5.3 + (i - (#totems + 1) / 2) * 0.62, y = 8 + (totem == chosen and -0.25 or 0.1), tall = totem == chosen and 2.1 or 1.3,
+			yaw = -math.pi / 2, art = "totem" })
+	end
 	for _, view in pairs(Units.views) do
 		view.yaw, view.rest = view.unit.yaw, ANIM[view.unit.pose] or ANIM.stand
 		Units:Play(view, view.rest)

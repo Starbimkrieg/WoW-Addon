@@ -241,16 +241,76 @@ assert(not boss.status.flying and boss.phase == 2, "she tires and lands")
 a.status.fear = true b.side = "enemy" b:EndSide() eq(a.ap, 1, "afraid") eq(a.status.fear, nil)
 b:Hurt(boss, 999) b:CheckEnd() eq(b.over, "victory")
 g:Finish(b) eq(g.data.over, "won")
+
+-- Emperor Thaurissan: lines of fire, a shield while his fireguards stand, rage when Moira falls
+local function meet(key, seed)
+	math.randomseed(seed)
+	g, ids = squad(3, 46, nil, key) g:Track(99)
+	eq(Data.zones[g.data.threats[1].zone].lair, key)
+	b = g:Launch(g.data.threats[1].id, ids)
+	boss = b:Boss() eq(boss.type, key)
+	for i = 1, 5 do local u = b.units[i] u.perks, u.maxHp, u.hp, u.armor = {}, 60, 60, 0 end
+	boss.awake, boss.visible, b.water = true, true, nil
+end
+local function kind(name) return b:Find(function(unit) return unit.type == name end) end
+meet("thaurissan", 6)
+assert(kind("moira") and not boss.status.aflame)
+ZC.Bosses.thaurissan.Player(b, boss) assert(not b.marked)
+ZC.Bosses.thaurissan.Player(b, boss) assert(#b.marked >= 9 and b:Marked(b.units[1].x, b.units[1].y) ~= nil)
+b.marked = nil
+boss.hp = math.floor(boss.maxHp * 0.6)
+b.side = "player" b:EndSide()
+assert(boss.status.aflame and kind("fireguard"))
+b = Battle.Restore(disk(b:Save())) boss = b:Boss()
+local before = boss.hp
+b:Hurt(boss, 9, {}) eq(boss.hp, before, "the shield holds")
+while kind("fireguard") do b:Hurt(kind("fireguard"), 99, {}) end
+assert(not boss.status.aflame)
+b:Hurt(boss, 9, {}) assert(boss.hp < before)
+assert(not boss.enraged) b:Hurt(kind("moira"), 99, {}) assert(boss.enraged)
+b:Hurt(boss, 999) b:CheckEnd() eq(b.over, "victory")
+
+-- King Gordok: a charge down the red path, or into nothing; boulders that stay
+meet("gordok", 6)
+assert(kind("chorush"))
+for _, e in ipairs(b:Living("enemy")) do if e ~= boss then e.dead = true end end
+ZC.Bosses.gordok.Player(b, boss)
+assert(#b.marked >= 6 and boss.rushX)
+b = Battle.Restore(disk(b:Save())) boss = b:Boss()
+local clear = {}
+for y = 1, b.map.height do for x = 1, b.map.width do if Rules.Walkable(b.map, x, y) and not b:UnitAt(x, y) and not b:Marked(x, y) then clear[#clear + 1] = { x, y } end end end
+for i = 1, 5 do b.units[i].x, b.units[i].y = clear[i][1], clear[i][2] end
+local fromX, fromY = boss.x, boss.y
+b.side = "player" b:EndSide()
+assert(boss.status.reeling and boss.ap == 0 and (boss.x ~= fromX or boss.y ~= fromY), "he runs himself senseless")
+before = boss.hp b:Hurt(boss, 5, {}) local open = before - boss.hp
+boss.status.reeling = nil before = boss.hp b:Hurt(boss, 5, {}) eq(open - (before - boss.hp), 2)
+boss.status.reeling, boss.beat = nil, 0
+ZC.Bosses.gordok.Player(b, boss)
+a = b.units[1] a.x, a.y = b.marked[1].x, b.marked[1].y
+if b:UnitAt(a.x, a.y) == boss then a.x, a.y = b.marked[#b.marked].x, b.marked[#b.marked].y end
+before = a.hp
+ZC.Bosses.gordok.Enemy(b, boss)
+assert(a.hp <= before - 6 and a.status.fear and not boss.status.reeling and not b.marked)
+boss.beat = 1 ZC.Bosses.gordok.Player(b, boss)
+assert(boss.rocks and #b.marked >= 4)
+local rocks = boss.rocks
+for i = 1, 5 do b.units[i].x, b.units[i].y = clear[i + 5][1], clear[i + 5][2] end
+ZC.Bosses.gordok.Enemy(b, boss)
+assert(not boss.rocks and not b.marked)
+boss.hp = math.floor(boss.maxHp * 0.6) ZC.Bosses.gordok.Enemy(b, boss) assert(kind("ogre_brute") and not kind("ogre_brute").dead)
+b:Hurt(boss, 999) b:CheckEnd() eq(b.over, "victory")
+
 -- each campaign draws its boss, and the last one rests
 local drawn = {}
 for _ = 1, 40 do
 	drawn[Campaign.New({}).data.boss] = true
 	assert(Campaign.New({ last = "hakkar" }).data.boss ~= "hakkar")
 end
-assert(drawn.hakkar and drawn.onyxia)
+assert(drawn.hakkar and drawn.onyxia and drawn.thaurissan and drawn.gordok)
 
 -- how hard are they?
-for _, key in ipairs({ "hakkar", "onyxia" }) do
+for _, key in ipairs({ "hakkar", "onyxia", "thaurissan", "gordok" }) do
 for _, xp in ipairs({ 32, 46, 80 }) do
 	local won, rounds, left = 0, 0, 0
 	for seed = 1, 20 do

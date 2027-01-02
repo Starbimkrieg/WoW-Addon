@@ -64,6 +64,24 @@ local abilities = {
 		ignite = 1, cost = 1, cooldown = 3, anim = "cast", bolt = "fire" },
 	onyxia_fireball = { name = "Fireball", icon = "Spell_Fire_FlameBolt", kind = "attack", range = 14, curve = { { 1, 15 }, { 14, 15 } },
 		damage = { 3, 5 }, cost = 1, anim = "cast", bolt = "fire" },
+	-- Emperor Thaurissan
+	imperial_mace = { name = "Ironfoe", icon = "INV_Hammer_07", kind = "attack", melee = true, aim = 12, range = 1,
+		damage = { 4, 6 }, cost = 1, ends = true, anim = "melee" },
+	flame_lash = { name = "Hand of Thaurissan", icon = "Spell_Fire_Fireball02", kind = "attack", range = 9, curve = { { 1, 10 }, { 9, 10 } },
+		damage = { 2, 3 }, dot = { 2, 1 }, cost = 1, cooldown = 2, anim = "cast", bolt = "fire" },
+	moira_smite = { name = "Mind Blast", icon = "Spell_Shadow_UnholyFrenzy", kind = "attack", range = 9, curve = BOLT,
+		damage = { 2, 3 }, cost = 1, ends = true, anim = "cast", bolt = "shadow" },
+	moira_heal = { name = "Heal", icon = "Spell_Holy_Heal", kind = "heal", range = 12, damage = { 4, 6 }, cost = 1, ends = true,
+		cooldown = 2, anim = "omni", bolt = "holy" },
+	flame_fist = { name = "Burning Fist", icon = "Spell_Fire_Immolation", kind = "attack", melee = true, aim = 8, range = 1,
+		damage = { 2, 4 }, dot = { 1, 1 }, cost = 1, ends = true, anim = "unarmed" },
+	-- King Gordok
+	gordok_strike = { name = "Mortal Strike", icon = "Ability_Warrior_SavageBlow", kind = "attack", melee = true, aim = 10, range = 1,
+		damage = { 4, 7 }, mortal = 1, cost = 1, ends = true, anim = "melee" },
+	war_stomp = { name = "War Stomp", icon = "Ability_WarStomp", kind = "self", nova = "enemy", range = 1, damage = { 1, 3 }, daze = 1,
+		cost = 1, cooldown = 2, anim = "roar", bolt = "stone" },
+	observer_heal = { name = "Healing Wave", icon = "Spell_Nature_MagicImmunity", kind = "heal", range = 10, damage = { 4, 6 }, cost = 1, ends = true,
+		cooldown = 2, anim = "omni", bolt = "nature" },
 }
 for id, ability in pairs(abilities) do ability.id = id Data.abilities[id] = ability end
 
@@ -107,9 +125,9 @@ local fighters = {
 	dragon_wyrmkin = { title = "Wyrmkin", hp = 8, armor = 0, aim = 65, crit = 5, dodge = 0, move = 5,
 		basic = "ogre_fire", abilities = { "ogre_fire", "flame_breath" }, display = 8309, style = "ranged", tall = 2.5, fireproof = true },
 
-	-- still: never moves or acts. sprite: drawn from our own art instead of a model.
-	ritual_stone = { title = "Ritual Stone", hp = 9, armor = 0, aim = 0, crit = 0, dodge = -20, move = 0,
-		abilities = {}, display = 0, style = "still", still = true, sprite = "soulwell" },
+	-- still: never moves or acts. art: our own picture, in case the model is missing.
+	ritual_stone = { title = "Ritual Totem", hp = 9, armor = 0, aim = 0, crit = 0, dodge = -20, move = 0,
+		abilities = {}, display = 15291, style = "still", still = true, art = "soulwell", tall = 2.2 },
 
 	blood_priest = { title = "Blood Priest", hp = 8, armor = 0, aim = 65, crit = 5, dodge = 0, move = 5,
 		basic = "hex_bolt", abilities = { "hex_bolt", "mend" }, display = 11221, style = "ranged", healer = true },
@@ -122,6 +140,18 @@ local fighters = {
 		basic = "cleave", abilities = { "cleave" }, display = 8711, style = "melee", tall = 2.6, fireproof = true },
 	onyxia = { title = "Onyxia", hp = 72, armor = 1, aim = 76, crit = 10, dodge = 0, move = 6, ap = 3, fireproof = true,
 		basic = "onyxia_claw", abilities = { "onyxia_claw", "onyxia_tail", "onyxia_breath" }, display = 8570, style = "melee", tall = 4, boss = true },
+
+	moira = { title = "Princess Moira", hp = 14, armor = 0, aim = 68, crit = 5, dodge = 5, move = 5,
+		basic = "moira_smite", abilities = { "moira_smite", "moira_heal" }, display = 8705, style = "ranged", healer = true },
+	fireguard = { title = "Fireguard", hp = 8, armor = 0, aim = 64, crit = 5, dodge = 5, move = 6,
+		basic = "flame_fist", abilities = { "flame_fist" }, display = 2172, style = "melee", tall = 2.3, fireproof = true },
+	thaurissan = { title = "Emperor Thaurissan", hp = 54, armor = 1, aim = 74, crit = 10, dodge = 0, move = 6, ap = 3, fireproof = true,
+		basic = "imperial_mace", abilities = { "imperial_mace", "flame_lash" }, display = 8807, style = "melee", tall = 2.4, boss = true },
+
+	chorush = { title = "Cho'Rush the Observer", hp = 18, armor = 0, aim = 66, crit = 5, dodge = 0, move = 5,
+		basic = "ogre_fire", abilities = { "ogre_fire", "observer_heal" }, display = 11537, style = "ranged", tall = 2.9, healer = true },
+	gordok = { title = "King Gordok", hp = 72, armor = 1, aim = 74, crit = 10, dodge = 0, move = 6, ap = 3, enrages = true,
+		basic = "gordok_strike", abilities = { "gordok_strike", "war_stomp" }, display = 11583, style = "melee", tall = 3.8, boss = true },
 }
 for id, fighter in pairs(fighters) do Data.fighters[id] = fighter end
 
@@ -176,6 +206,10 @@ for _, zone in ipairs({
 		titles = { "The Blood God wakes" } },
 	{ zone = "Onyxia's Lair", mapID = 1445, x = 0.32, y = 0.64, shift = { 0.02, 0.05 }, foes = "dragonkin", tribe = "Onyxian", biome = "ash", lair = "onyxia",
 		titles = { "The Broodmother stirs" } },
+	{ zone = "Blackrock Depths", mapID = 1427, x = 0.85, y = 0.56, shift = { 0.02, 0.03 }, foes = "dwarves", tribe = "Dark Iron", biome = "ash", lair = "thaurissan",
+		titles = { "The Emperor on his throne" } },
+	{ zone = "Dire Maul", mapID = 1444, x = 0.15, y = 0.69, shift = { 0.03, -0.03 }, foes = "ogres", tribe = "Gordok", biome = "forest", lair = "gordok",
+		titles = { "The King of the Gordok" } },
 }) do table.insert(Data.zones, zone) end
 
 ---------------------------------------------------------------- kinds of mission
@@ -183,7 +217,7 @@ for _, zone in ipairs({
 Data.missions = {
 	clear = { name = "Clear the area", text = "Defeat every enemy.", chance = 40, pay = 1 },
 	rescue = { name = "Rescue", text = "Free the captive before round 8. They will join you.", chance = 20, pay = 0.8 },
-	ritual = { name = "Stop the ritual", text = "Destroy the stone. It keeps calling enemies.", chance = 20, pay = 1.25 },
+	ritual = { name = "Stop the ritual", text = "Destroy the totem. It keeps calling enemies.", chance = 20, pay = 1.25 },
 	hold = { name = "Hold the line", text = "Survive two more waves.", chance = 20, pay = 1.25 },
 	boss = { name = "Final battle", text = "", chance = 0, pay = 1 },
 }
@@ -204,6 +238,19 @@ Data.bosses = {
 		text = "Slay Onyxia. Wounded, she takes to the air, out of reach of melee. Get off the red ground before her turn.",
 		followers = "her brood", wait = "She waits for you. Win here to win the campaign.",
 		victory = "The Broodmother's head hangs at the city gates." },
+	-- court: who stands beside the boss.
+	thaurissan = { name = "Emperor Dagran Thaurissan", short = "Thaurissan", unit = "thaurissan", foes = "dwarves", map = "throne", clues = 14, guards = 3, level = 4,
+		court = { { "moira", 9, 11 } },
+		hunt = "Win missions to find the way to Thaurissan. Dwarf missions give two clues, the others one.",
+		text = "Slay the Emperor. Moira heals him, but her death enrages him. Kill his fireguards to break his shield of flame.",
+		followers = "his court", wait = "He waits for you. Win here to win the campaign.",
+		victory = "The throne of Shadowforge is empty, and the forges grow cold." },
+	gordok = { name = "King Gordok", short = "Gordok", unit = "gordok", foes = "ogres", map = "arena", clues = 14, guards = 3, level = 4,
+		court = { { "chorush", 9, 10 } },
+		hunt = "Win missions to find the way to King Gordok. Ogre missions give two clues, the others one.",
+		text = "Slay the King. Get out of the path of his charge: if he hits no one, he is left reeling and takes more damage.",
+		followers = "his court", wait = "He waits for you. Win here to win the campaign.",
+		victory = "The King is dead. Long live the new King of the Gordok: you." },
 }
 
 ---------------------------------------------------------------- maps
@@ -274,6 +321,74 @@ Data.maps.outpost = {
 	pods = { { { 8, 8 }, { 6, 7 }, { 11, 7 } }, { { 7, 11 }, { 9, 11 }, { 9, 10 } } },
 }
 -- boss: where the boss waits. Only for final battles.
+Data.maps.throne = {
+	name = "The Imperial Seat",
+	heights = {
+		"00001111110000",
+		"00001111110000",
+		"00001111110000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+		"00000000000000",
+	},
+	props = {
+		"S.S........S.S",
+		"..............",
+		"R............R",
+		"...S......S...",
+		"ww....,,....ww",
+		"ww.R..,,..R.ww",
+		"...S..,,..S...",
+		"ww....,,....ww",
+		"ww.C..,,..C.ww",
+		"...S..,,..S...",
+		".R....,,....R.",
+		".....,,,,.....",
+	},
+	squad = { { 7, 2 }, { 7, 1 }, { 8, 1 }, { 8, 2 }, { 6, 2 } },
+	pods = { { { 5, 7 }, { 10, 7 }, { 7, 8 } }, { { 5, 9 }, { 10, 9 }, { 9, 8 } } },
+	boss = { 7, 11 },
+}
+Data.maps.arena = {
+	name = "The Gordok Seat",
+	heights = {
+		"22222222222222",
+		"21100000000112",
+		"21000000000012",
+		"20000000000002",
+		"20000000000002",
+		"20000000000002",
+		"20000000000002",
+		"20000000000002",
+		"20000000000002",
+		"21000000000012",
+		"21100000000112",
+		"00000000000000",
+	},
+	props = {
+		"T...R....R...T",
+		"..............",
+		"....C....C....",
+		"..............",
+		"...S......S...",
+		".R..........R.",
+		"......KK......",
+		"...R......R...",
+		"...S......S...",
+		".....C..C.....",
+		"......,,......",
+		".....,,,,.....",
+	},
+	squad = { { 7, 2 }, { 7, 1 }, { 8, 1 }, { 8, 2 }, { 6, 2 } },
+	pods = { { { 5, 8 }, { 10, 8 }, { 7, 8 } }, { { 4, 9 }, { 11, 9 }, { 8, 9 } } },
+	boss = { 7, 10 },
+}
 Data.maps.lair = {
 	name = "The Broodmother's Cavern",
 	heights = {

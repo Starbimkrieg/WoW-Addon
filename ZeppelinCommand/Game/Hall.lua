@@ -33,10 +33,10 @@ for _, building in ipairs(Data.hall) do Campaign.Building[building.id] = buildin
 
 ---------------------------------------------------------------- what goes along
 Data.totems = {
-	{ id = "air", name = "Air Totem", icon = "Spell_Nature_InvisibilityTotem", color = { 0.75, 0.9, 1 }, level = 1, text = "+1 movement for the squad.", stats = { move = 1 } },
-	{ id = "earth", name = "Earth Totem", icon = "Spell_Nature_StoneSkinTotem", color = { 0.6, 0.85, 0.4 }, level = 1, text = "Every hit on the squad does 1 less damage.", stats = { armor = 1 } },
-	{ id = "fire", name = "Fire Totem", icon = "Spell_Fire_SearingTotem", color = { 1, 0.5, 0.25 }, level = 2, text = "+1 fire damage on the squad's attacks and spells.", stats = { fire = 1 } },
-	{ id = "water", name = "Water Totem", icon = "INV_Spear_04", color = { 0.35, 0.65, 1 }, level = 2, text = "Heals a random wounded ally for 1 to 2 each turn.", water = true },
+	{ id = "air", display = 4590, name = "Air Totem", icon = "Spell_Nature_InvisibilityTotem", color = { 0.75, 0.9, 1 }, level = 1, text = "+1 movement for the squad.", stats = { move = 1 } },
+	{ id = "earth", display = 4588, name = "Earth Totem", icon = "Spell_Nature_StoneSkinTotem", color = { 0.6, 0.85, 0.4 }, level = 1, text = "Every hit on the squad does 1 less damage.", stats = { armor = 1 } },
+	{ id = "fire", display = 4589, name = "Fire Totem", icon = "Spell_Fire_SearingTotem", color = { 1, 0.5, 0.25 }, level = 2, text = "+1 fire damage on the squad's attacks and spells.", stats = { fire = 1 } },
+	{ id = "water", display = 4587, name = "Water Totem", icon = "INV_Spear_04", color = { 0.35, 0.65, 1 }, level = 2, text = "Heals a random wounded ally for 1 to 2 each turn.", water = true },
 }
 Data.blessings = {
 	warrior = { name = "Battle Shout", icon = "Ability_Warrior_BattleShout", text = "+1 damage with attacks.", stats = { damage = 1 } },

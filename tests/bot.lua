@@ -48,7 +48,8 @@ local function play(u, b)
 				end
 				for _, t in ipairs(b:Targets(u, a)) do
 					local value
-					if a.kind == "heal" then value = (t.maxHp - t.hp) >= 4 and 5 or 0
+					if t.status.aflame then value = 0 -- the shield takes it all
+					elseif a.kind == "heal" then value = (t.maxHp - t.hp) >= 4 and 5 or 0
 					elseif a.infuse then value = t.ap == 0 and 4 or 0
 					elseif a.kind == "shield" then value = t.hp < t.maxHp and 3 or 0
 					else value = Rules.HitChance(b.map, u, t, a).chance / 100 * (a.damage[1] + a.damage[2]) / 2 end

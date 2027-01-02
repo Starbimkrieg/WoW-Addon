@@ -697,7 +697,7 @@ function Game:Tooltip(unit, x, y)
 			.. (tile.object.explodes and ", explosive" or ""), 1, 1, 1)
 	end
 	if tile.ground == "lava" then GameTooltip:AddLine("Lava: 2 damage to anyone here", 1, 0.45, 0.2) end
-	if self.battle:Marked(x, y) then GameTooltip:AddLine(("Erupts on the enemy's turn: about %d damage"):format(self.battle.markedDamage), 1, 0.3, 0.2) end
+	if self.battle:Marked(x, y) then GameTooltip:AddLine(("Danger here on the enemy's turn: about %d damage"):format(self.battle.markedDamage), 1, 0.3, 0.2) end
 	if tile.fire then GameTooltip:AddLine("Burning: 2 damage to anyone here", 1, 0.45, 0.2) end
 	GameTooltip:Show()
 end
@@ -840,10 +840,25 @@ function play.fly(game, e)
 	return 1.3
 end
 
+-- A charge straight across the board.
+function play.rush(game, e)
+	local view = Units.views[e.unit.id]
+	local from, to = Units.map.tiles[e.fromX][e.fromY].height, Units.map.tiles[e.x][e.y].height
+	Units:Face(view, e.x, e.y)
+	Units:Play(view, ANIM.run)
+	game:LookAt(e.x, e.y)
+	local seconds = 0.2 + 0.07 * Rules.Distance(e.fromX, e.fromY, e.x, e.y)
+	game:Tween(seconds, function(t)
+		view.x, view.y, view.height = e.fromX + (e.x - e.fromX) * t, e.fromY + (e.y - e.fromY) * t, from + (to - from) * t
+		Units:Place(view)
+	end, function() Units:Play(view, ANIM.stand) end)
+	return seconds + 0.2
+end
+
 function play.erupt(game, e)
 	local first = e.tiles[math.ceil(#e.tiles / 2)]
 	if first then game:LookAt(first.x, first.y) end
-	for i, spot in ipairs(e.tiles) do if i % 2 == 1 then game:Flash(spot.x, spot.y, BOLTS.fire, 150, 0.9) end end
+	for i, spot in ipairs(e.tiles) do if i % 2 == 1 then game:Flash(spot.x, spot.y, BOLTS[e.bolt] or { 0.75, 0.62, 0.45 }, 150, 0.9) end end
 	sound("RAID_WARNING")
 	return 0.9
 end
@@ -1010,7 +1025,7 @@ function play.object(game, e)
 		game:Flash(e.x, e.y, { 0.8, 0.7, 0.5 }, 60, 0.25)
 		return 0.1
 	end
-	Board:SetObject(e.x, e.y, nil)
+	Board:SetObject(e.x, e.y, e.built)
 	game:Flash(e.x, e.y, { 0.9, 0.75, 0.5 }, 110, 0.4)
 	game:UpdateFading()
 	return 0.15
@@ -1201,7 +1216,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar or onyxia), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar, onyxia, thaurissan or gordok), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 

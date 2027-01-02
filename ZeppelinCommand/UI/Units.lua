@@ -82,11 +82,12 @@ local function makeView()
 	return view
 end
 
-function Units:Add(unit)
+-- prop: part of the scenery, kept apart from the units.
+function Units:Add(unit, prop)
 	local view = table.remove(self.pool) or makeView()
-	self.views[unit.id] = view
+	if prop then self.props[#self.props + 1] = view else self.views[unit.id] = view end
 	view.unit = unit
-	view.x, view.y, view.height = unit.x, unit.y, self.map.tiles[unit.x][unit.y].height
+	view.x, view.y, view.height = unit.x, unit.y, self.map.tiles[math.floor(unit.x)][math.floor(unit.y)].height
 	view.hp, view.absorb, view.dead = unit.hp, unit.absorb, unit.dead or false
 	view.visible = unit.visible and not view.dead
 	view.rest, view.restIn, view.targetYaw, view.nearLevel, view.floating = nil, nil, nil, nil
@@ -102,9 +103,21 @@ function Units:Add(unit)
 	return view
 end
 
+-- A thing to look at, such as a totem. prop: { display, x, y, tall, yaw, art }; art is our own picture, used
+-- while the model is missing. x and y may lie between tiles.
+function Units:AddProp(prop)
+	local view = self:Add({ prop = true, display = prop.display, x = prop.x, y = prop.y, def = { tall = prop.tall, art = prop.art },
+		side = "prop", hp = 1, maxHp = 1, absorb = 0, visible = true, status = {} }, true)
+	view.yaw = prop.yaw or view.yaw
+	self:Place(view)
+	return view
+end
+
 -- Hands every body and plate back.
 function Units:Clear()
-	self.pool = self.pool or {}
+	self.pool, self.views = self.pool or {}, self.views or {}
+	for _, view in ipairs(self.props or {}) do self.views[view] = view end
+	self.props = {}
 	for _, view in pairs(self.views or {}) do
 		if view.scene then view.scene:Hide() end
 		if view.own then view.scene, view.actor, view.own = view.own.scene, view.own.actor, nil end
@@ -128,20 +141,25 @@ function Units:Load(battle)
 		end
 		self:Add(unit)
 	end
+	-- The totem the squad brought stands at its landing place.
+	for _, totem in ipairs(ZC.Data.totems) do
+		if totem.id == battle.totem then
+			local x, y = 0, 0
+			for i = 1, 4 do x, y = x + battle.source.squad[i][1] / 4, y + battle.source.squad[i][2] / 4 end
+			self:AddProp({ display = totem.display, x = x, y = y, tall = 1.7, art = "totem" })
+		end
+	end
 	self:Layout()
 end
 
 function Units:LoadModel(view)
 	local unit, actor = view.unit, view.actor
 	view.token.ring:SetVertexColor(unpack(self:Color(unit)))
-	local sprite = unit.def and unit.def.sprite
-	view.token.ring:SetShown(not sprite)
-	if sprite then
-		view.token.face:SetTexture(ZC.MEDIA .. sprite)
-		view.accepted = nil
-		return
-	end
-	if unit.isPlayer then
+	local art = unit.def and unit.def.art
+	view.token.ring:SetShown(not art)
+	if art then
+		view.token.face:SetTexture(ZC.MEDIA .. art)
+	elseif unit.isPlayer then
 		SetPortraitTexture(view.token.face, "player")
 	elseif SetPortraitTextureFromCreatureDisplayID then
 		pcall(SetPortraitTextureFromCreatureDisplayID, view.token.face, unit.display)
@@ -265,9 +283,10 @@ function Units:Place(view)
 	if shown and not models then
 		view.token:SetFrameLevel(level + 1)
 		view.token:SetAlpha(view.alpha)
-		Board:Stand(view.token, view.x, view.y, view.height + view.lift, view.unit.def and view.unit.def.sprite and 2.2 or 1.35, view.unit.def and view.unit.def.sprite and 2.2 or 1.35)
+		local size = view.unit.def and view.unit.def.art and 2.2 or 1.35
+		Board:Stand(view.token, view.x, view.y, view.height + view.lift, size, size)
 	end
-	local plated = shown and not view.dead and not self.peaceful
+	local plated = shown and not view.dead and not self.peaceful and not view.unit.prop
 	view.plate:SetShown(plated)
 	if plated then
 		local head = self:Head(view)
@@ -279,11 +298,12 @@ end
 
 function Units:Layout()
 	for _, view in pairs(self.views) do self:Place(view) end
+	for _, view in ipairs(self.props or {}) do self:Place(view) end
 end
 
 local NOTES = {
 	{ "bound", "|cffffcc33Captive|r" }, { "siphon", "|cffff3322Gathering blood|r" }, { "plague", "|cffff3366Corrupted Blood|r" },
-	{ "flying", "|cff88ccffIn the air|r" }, { "fear", "|cffffcc33Afraid|r" }, { "zeal", "|cffffe066Crusader +2|r" }, { "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
+	{ "aflame", "|cffff8833Shielded by flame|r" }, { "reeling", "|cff66ff66Reeling|r" }, { "flying", "|cff88ccffIn the air|r" }, { "fear", "|cffffcc33Afraid|r" }, { "zeal", "|cffffe066Crusader +2|r" }, { "overwatch", "|cff66ccffOverwatch|r" }, { "hunker", "|cff66ff66Hunkered|r" },
 	{ "taunt", "|cffff9933Taunted|r" }, { "stealth", "|cff9999aaHidden|r" }, { "immune", "|cffffff99Protected|r" },
 	{ "sleep", "|cffaaccffAsleep|r" }, { "presence", "|cffcc99ffPresence of Mind|r" }, { "stun", "|cffffcc33Stunned|r" }, { "root", "|cff66cc44Rooted|r" },
 	{ "evade", "|cff66ccffEvading|r" }, { "dot", "|cffbb66ffRotting|r" }, { "chill", "|cff88ccffChilled|r" },
@@ -344,7 +364,12 @@ function Units:Pick(px, py)
 end
 
 function Units:Animate(elapsed)
-	for _, view in pairs(self.views) do
+	self:AnimateList(self.views, elapsed)
+	self:AnimateList(self.props or {}, elapsed)
+end
+
+function Units:AnimateList(list, elapsed)
+	for _, view in pairs(list) do
 		if view.visible then view.age = view.age + elapsed end -- models only load while shown
 		local dirty = false
 		if view.actor and not view.loaded and view.age < 6 and view.visible then

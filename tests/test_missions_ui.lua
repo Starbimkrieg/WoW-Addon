@@ -19,7 +19,7 @@ local scaled = 0
 local probe = getmetatable(Units.probe.CreateActor and Units.probe:CreateActor())
 function probe:GetActiveBoundingBox() return { x = -1, y = -1, z = 0 }, { x = 1, y = 1, z = 6 } end
 function probe:SetScale(s) assert(s > 0) self.scale = s if s ~= 1 then scaled = scaled + 1 end end
-for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "rescue", "ritual", "hold", "hakkar", "onyxia" }) do
+for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "rescue", "ritual", "hold", "hakkar", "onyxia", "thaurissan", "gordok" }) do
 	SlashCmdList.ZEPPELINCOMMAND("skirmish " .. what)
 	local battle = Game.battle
 	assert(Data.foes[what] and battle.foes == what or battle.mission == what or battle.boss == what, what)
@@ -42,7 +42,6 @@ for _, what in ipairs({ "satyrs", "ogres", "silithid", "dwarves", "dragonkin", "
 	for _, view in pairs(Units.views) do
 		local tall = view.unit.def.tall
 		if tall and view.loaded then assert(math.abs(view.scale - tall / 6) < 1e-9) end
-		if view.unit.def.sprite then assert(not Units:Uses3D(view)) end
 	end
 	ZC.HUD.result.again.scripts.OnClick(ZC.HUD.result.again)
 	SlashCmdList.ZEPPELINCOMMAND("camp")

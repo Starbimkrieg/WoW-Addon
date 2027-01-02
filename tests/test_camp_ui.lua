@@ -145,7 +145,17 @@ local capstones = { paladin = { 11, 12, 13, 15 }, hunter = { 1, 2, 3, 5 }, warlo
 press(Screens.tabs.hall)
 data.gold = 3000
 for _, row in ipairs(Screens.hallPanel.rows) do press(row.buy) if not row.buy.hidden then press(row.buy) end assert(row.buy.hidden) end
-assert(ZC.Board:Cell(5, 8).object == "totem" and ZC.Board:Cell(9, 8).object == "chest")
+assert(ZC.Board:Cell(9, 8).object == "chest")
+-- real totems: all four, the chosen one the tallest, and never counted among the crew
+do
+	local props, tallest = ZC.Units.props, nil
+	assert(#props == 4)
+	for _, view in ipairs(props) do
+		assert(view.unit.display > 4000 and not view.plate:IsShown())
+		if not tallest or view.unit.def.tall > tallest.unit.def.tall then tallest = view end
+	end
+	assert(tallest.unit.display == Game.campaign:Totem().display)
+end
 data.roster[3].recovering = 2
 Screens:Refresh()
 MOCK.tick(ZC, 12)
