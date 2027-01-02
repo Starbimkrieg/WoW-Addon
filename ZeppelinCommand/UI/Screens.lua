@@ -371,7 +371,7 @@ function Screens:RefreshMap()
 			if recipe.foes == zone.foes and not campaign:Knows(recipe) then lessons[#lessons + 1] = recipe.name end
 		end
 		side.title:SetText(threat.title)
-		side.zone:SetText(zone.zone)
+		side.zone:SetText(Campaign.Place(threat) .. "|cffaaaaaa, " .. zone.zone .. "|r")
 		local days = campaign:Travel(threat)
 		local kind, captive = Data.missions[threat.kind or "clear"], threat.captive
 		local lines = {

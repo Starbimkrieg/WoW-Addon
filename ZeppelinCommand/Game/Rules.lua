@@ -34,6 +34,14 @@ function Rules.Range(ax, ay, bx, by)
 	return floor(Rules.Distance(ax, ay, bx, by) + 0.5)
 end
 
+-- Is a tile at most this far from the edge of the world?
+function Rules.AtEdge(map, x, y, reach)
+	for _, d in ipairs(Rules.DIRS) do
+		for step = 1, reach do if not Rules.Tile(map, x + d[1] * step, y + d[2] * step) then return true end end
+	end
+	return false
+end
+
 function Rules.Walkable(map, x, y)
 	local tile = Rules.Tile(map, x, y)
 	return tile ~= nil and tile.object == nil
@@ -53,8 +61,8 @@ local function rayClear(map, ax, ay, bx, by)
 		local corner = abs(abs(px - x) - 0.5) < 0.07 and abs(abs(py - y) - 0.5) < 0.07
 		if not corner and not (x == ax and y == ay) and not (x == bx and y == by) then
 			local tile = Rules.Tile(map, x, y)
-			local top = tile.height
-			if tile.object then top = top + OBJECT_TOP[tile.object.cover] end
+			local top = tile and tile.height or -9 -- nothing in the way over a hole in the world
+			if tile and tile.object then top = top + OBJECT_TOP[tile.object.cover] end
 			if top > za + (zb - za) * t then return false end
 		end
 	end
@@ -220,7 +228,7 @@ function Rules.StepCost(map, x, y, nx, ny)
 	if x ~= nx and y ~= ny then
 		-- No cutting corners past objects or ledges.
 		local a, b = Rules.Tile(map, x, ny), Rules.Tile(map, nx, y)
-		if a.object or b.object or rise ~= 0 or a.height ~= here.height or b.height ~= here.height then
+		if not a or not b or a.object or b.object or rise ~= 0 or a.height ~= here.height or b.height ~= here.height then
 			return nil
 		end
 		cost = 1.5

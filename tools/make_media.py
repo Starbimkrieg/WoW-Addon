@@ -408,4 +408,127 @@ l = ramp(n, [(140, 22, 6), (224, 74, 12), (255, 158, 40)])
 l[np.abs(n - 0.45) < 0.03] = (255, 226, 120)
 l[n < 0.22] = (62, 20, 14)
 save("lava", rgb(l).filter(ImageFilter.GaussianBlur(0.8)))
+# ---- what grows and lies about in the wild (its own dice, so nothing above changes)
+rng = np.random.default_rng(11)
+save("masonry", stone(4, 2, (132, 124, 110), (50, 46, 40)).resize((S, S), Image.LANCZOS))
+
+
+def shadow(d, x0=110, x1=402):
+    d.ellipse([x0, 446, x1, 508], fill=(0, 0, 0, 90))
+
+
+def boulder(d, pts, base):
+    d.polygon(pts, fill=base + (255,), outline=(38, 34, 30, 255))
+    cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+    top = min(pts, key=lambda p: p[1])
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        mid = (a[0] + b[0]) / 2
+        light = 1.32 if mid < cx and min(a[1], b[1]) < cy else 0.68 if mid > cx + 20 else 0.95
+        d.polygon([a, b, (cx + (top[0] - cx) * .3, cy - 22)], fill=tuple(min(255, int(c * light)) for c in base) + (255,))
+
+
+img, d = canvas()  # boulder, nearly white so that each land can tint it
+shadow(d, 56, 456)
+boulder(d, [(70, 484), (52, 380), (106, 250), (196, 156), (300, 142), (392, 226), (452, 360), (440, 484)], (176, 170, 160))
+boulder(d, [(40, 494), (54, 430), (110, 400), (164, 440), (170, 494)], (160, 154, 146))
+for _ in range(26):
+    x, y = rng.integers(110, 400), rng.integers(250, 470)
+    d.line([(x, y), (x + rng.integers(-24, 24), y + rng.integers(8, 34))], fill=(92, 86, 80, 190), width=4)
+finish("rock", img, outline=5)
+img, d = canvas()  # fallen log
+shadow(d, 20, 492)
+d.polygon([(66, 344), (440, 300), (470, 420), (84, 482)], fill=(104, 72, 42, 255), outline=(44, 28, 16, 255))
+for i in range(6):
+    d.line([(90, 366 + i * 18), (450, 318 + i * 17)], fill=[(78, 52, 30, 255), (136, 98, 58, 255)][i % 2], width=7)
+d.ellipse([28, 336, 126, 486], fill=(190, 146, 92, 255), outline=(60, 38, 20, 255), width=9)
+for r in (34, 20, 8):
+    d.ellipse([77 - r, 411 - r * 1.5, 77 + r, 411 + r * 1.5], outline=(130, 90, 50, 255), width=5)
+d.polygon([(286, 322), (320, 232), (346, 238), (330, 318)], fill=(104, 72, 42, 255), outline=(44, 28, 16, 255))
+for x in range(150, 430, 46):
+    d.ellipse([x, 306 - (x - 150) * .1, x + 50, 334 - (x - 150) * .1], fill=(84, 112, 48, 255))
+finish("log", img, outline=5)
+img, d = canvas()  # thick bush
+shadow(d, 50, 462)
+for tone, count, spread in (((40, 66, 30), 26, 1.0), ((62, 96, 40), 30, .86), ((92, 130, 54), 24, .68)):
+    for _ in range(count):
+        a, r = rng.uniform(0, np.pi), rng.uniform(.2, 1) * spread
+        x, y, w = 256 + np.cos(a) * 180 * r, 456 - np.sin(a) * 210 * r, rng.integers(30, 58)
+        d.ellipse([x - w, y - w * .8, x + w, y + w * .8], fill=tone + (255,))
+for _ in range(16):
+    x, y = rng.integers(120, 390), rng.integers(280, 450)
+    d.ellipse([x, y, x + 15, y + 15], fill=(170, 48, 40, 255))
+finish("bush", img, outline=5)
+img, d = canvas()  # gravestone
+shadow(d)
+d.polygon([(118, 492), (394, 492), (372, 440), (140, 440)], fill=(74, 66, 54, 255), outline=(30, 26, 22, 255))
+d.polygon([(168, 470), (160, 236), (190, 168), (252, 140), (318, 160), (352, 226), (348, 470)], fill=(136, 134, 128, 255), outline=(40, 38, 36, 255))
+d.polygon([(168, 470), (160, 236), (190, 168), (214, 164), (200, 470)], fill=(168, 166, 158, 255))
+d.rectangle([244, 212, 266, 340], fill=(76, 74, 72, 255))
+d.rectangle([212, 246, 298, 268], fill=(76, 74, 72, 255))
+d.line([(330, 190), (300, 280), (322, 330), (296, 420)], fill=(66, 64, 62, 255), width=6)
+d.polygon([(170, 470), (190, 420), (240, 452), (280, 430), (346, 470)], fill=(84, 104, 56, 255))
+finish("grave", img, outline=5)
+img, d = canvas()  # fence
+shadow(d, 14, 498)
+for y in (300, 392):
+    d.polygon([(6, y + 6), (506, y - 10), (506, y + 26), (6, y + 40)], fill=(122, 86, 50, 255), outline=(46, 30, 16, 255))
+for i, x in enumerate((46, 156, 266, 376, 466)):
+    top = 236 + int(rng.integers(0, 50))
+    d.polygon([(x - 22, 486), (x - 20, top + 30), (x, top), (x + 20, top + 30), (x + 22, 486)], fill=[(144, 104, 62, 255), (116, 82, 48, 255)][i % 2], outline=(46, 30, 16, 255))
+    for y in (316, 408):
+        d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=(40, 36, 34, 255))
+finish("fence", img, outline=5)
+img, d = canvas()  # broken pillar
+shadow(d, 120, 392)
+d.polygon([(136, 494), (376, 494), (360, 440), (152, 440)], fill=(150, 142, 124, 255), outline=(46, 42, 36, 255))
+d.polygon([(176, 446), (176, 90), (214, 124), (240, 46), (288, 96), (336, 62), (336, 446)], fill=(168, 158, 138, 255), outline=(46, 42, 36, 255))
+for i, x in enumerate(range(186, 330, 24)):
+    d.line([(x, 130), (x, 440)], fill=[(206, 196, 172, 255), (120, 112, 98, 255)][i % 2], width=9)
+for y in (206, 322):
+    d.line([(176, y), (336, y + 6)], fill=(70, 64, 56, 255), width=7)
+d.polygon([(176, 400), (210, 360), (236, 446), (176, 446)], fill=(84, 108, 54, 255))
+finish("pillar", img, outline=5)
+img, d = canvas()  # hide tent
+shadow(d, 16, 496)
+d.polygon([(256, 70), (30, 486), (482, 486)], fill=(150, 110, 70, 255), outline=(48, 30, 18, 255))
+d.polygon([(256, 70), (30, 486), (190, 486)], fill=(182, 140, 92, 255))
+d.polygon([(256, 70), (360, 486), (482, 486)], fill=(112, 80, 50, 255))
+d.polygon([(256, 196), (200, 486), (316, 486)], fill=(30, 20, 14, 255), outline=(48, 30, 18, 255))
+for a, b in (((256, 78), (220, 14)), ((256, 78), (292, 10)), ((256, 78), (250, 4))):
+    d.line([a, b], fill=(96, 66, 36, 255), width=12)
+for x, y in ((130, 380), (160, 320), (390, 400), (350, 330)):
+    d.ellipse([x - 15, y - 15, x + 15, y + 15], outline=(164, 44, 30, 255), width=8)
+finish("tent", img, outline=5)
+img, d = canvas()  # crystals, tinted by the land
+shadow(d, 70, 442)
+for x, w, top, lean in ((150, 42, 250, -46), (372, 46, 218, 52), (256, 66, 50, 10), (206, 34, 320, -16), (322, 32, 346, 24)):
+    d.polygon([(x - w, 486), (x - w + lean, top + w), (x + lean, top), (x + w + lean, top + w), (x + w, 486)], fill=(196, 196, 204, 255), outline=(60, 60, 72, 255))
+    d.polygon([(x - w, 486), (x - w + lean, top + w), (x + lean, top), (x - w * .2 + lean * .6, 486)], fill=(246, 246, 252, 255))
+    d.polygon([(x + w * .4, 486), (x + lean, top), (x + w + lean, top + w), (x + w, 486)], fill=(138, 138, 152, 255))
+finish("crystal", img, outline=5)
+img, d = canvas()  # cactus
+shadow(d, 130, 382)
+for box in ([212, 120, 300, 492], [100, 250, 160, 380], [352, 200, 412, 340]):
+    d.rounded_rectangle(box, 40, fill=(76, 122, 62, 255), outline=(28, 52, 26, 255), width=6)
+d.rounded_rectangle([110, 340, 240, 394], 26, fill=(76, 122, 62, 255), outline=(28, 52, 26, 255), width=6)
+d.rounded_rectangle([272, 300, 404, 354], 26, fill=(76, 122, 62, 255), outline=(28, 52, 26, 255), width=6)
+d.rectangle([220, 330, 292, 400], fill=(76, 122, 62, 255))
+for x in (232, 256, 280):
+    d.line([(x, 150), (x, 484)], fill=(112, 160, 84, 255), width=5)
+for _ in range(60):
+    x, y = rng.integers(216, 296), rng.integers(140, 480)
+    d.line([(x, y), (x + 9, y - 7)], fill=(232, 226, 190, 255), width=3)
+d.ellipse([232, 98, 280, 138], fill=(224, 92, 130, 255), outline=(110, 30, 56, 255), width=4)
+finish("cactus", img, outline=5)
+img, d = canvas()  # old bones
+shadow(d, 30, 482)
+for i in range(6):
+    x, h = 96 + i * 62, 236 - abs(i - 2.5) * 36
+    d.arc([x - 50, 470 - h, x + 60, 470 + h * .7], 176, 292, fill=(228, 218, 190, 255), width=22)
+d.line([(60, 300), (440, 262)], fill=(206, 196, 168, 255), width=24)
+d.ellipse([354, 356, 484, 470], fill=(232, 224, 198, 255), outline=(90, 80, 62, 255), width=6)
+d.polygon([(372, 442), (466, 442), (450, 496), (388, 496)], fill=(222, 212, 184, 255), outline=(90, 80, 62, 255))
+for x in (390, 434):
+    d.ellipse([x - 15, 396, x + 15, 430], fill=(44, 34, 28, 255))
+finish("bones", img, outline=5)
 print(sorted(p.name for p in OUT.iterdir()), sum(p.stat().st_size for p in OUT.iterdir()) // 1024, "KB")

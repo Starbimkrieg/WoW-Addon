@@ -13,6 +13,7 @@ local BOXES = {
 	crate  = { side = "crate", top = "crate", height = 1.0, inset = 0.14 },
 	rubble = { side = "cliff", top = "stone", height = 0.8, inset = 0.03 },
 	ruin   = { side = "ruin", top = "stone", height = 2.1, inset = 0.02, tall = true },
+	brick  = { side = "masonry", top = "stone", height = 2.1, inset = 0.02, tall = true },
 	-- The guild hall. hang: a sprite in front of the box.
 	wall   = { side = "timber", top = "timber", height = 2.7, inset = 0 },
 	banner_horde = { side = "timber", top = "timber", height = 2.7, inset = 0, hang = "banner_horde" },
@@ -22,6 +23,16 @@ local BOXES = {
 }
 local SPRITES = {
 	keg  = { texture = "keg", width = 1.35, height = 1.35 },
+	rock = { texture = "rock", width = 2.5, height = 2.5, tall = true, land = true },
+	log = { texture = "log", width = 2.1, height = 2.1 },
+	bush = { texture = "bush", width = 2.1, height = 2.1, leaf = true },
+	grave = { texture = "grave", width = 1.8, height = 1.8 },
+	fence = { texture = "fence", width = 1.9, height = 1.9 },
+	pillar = { texture = "pillar", width = 2.9, height = 2.9, tall = true },
+	tent = { texture = "tent", width = 3, height = 2.9, tall = true },
+	crystal = { texture = "crystal", width = 2.5, height = 2.5, tall = true, glass = true },
+	cactus = { texture = "cactus", width = 1.9, height = 1.9 },
+	bones = { texture = "bones", width = 2, height = 2 },
 	palm = { texture = "palm", width = 4.0, height = 4.0, tall = true },
 	pine = { texture = "pine", width = 3.3, height = 4.3, tall = true },
 	banner_horde = { texture = "banner_horde", width = 2, height = 2 },
@@ -111,9 +122,11 @@ function Board:Load(battle)
 	self.cells, self.order = {}, {}
 	for x = 1, self.map.width do
 		for y = 1, self.map.height do
-			local cell = table.remove(self.spare) or makeCell(self)
 			local tile = self.map.tiles[x][y]
+			if tile then
+			local cell = table.remove(self.spare) or makeCell(self)
 			cell:Show()
+			cell.wear = tile.object and tile.object.hp and Data.objects[tile.object.kind] and tile.object.hp / Data.objects[tile.object.kind].hp or 1
 			cell.x, cell.y, cell.height = x, y, tile.height
 			cell.object = tile.object and tile.object.kind
 			cell.fire = tile.fire ~= nil
@@ -128,6 +141,7 @@ function Board:Load(battle)
 			cell:SetAlpha(1)
 			self.cells[Rules.Key(x, y)] = cell
 			self.order[#self.order + 1] = cell
+			end
 		end
 	end
 	self:Layout()
@@ -163,6 +177,7 @@ function Board:LayoutObject(cell)
 	cell.boxTop:SetShown(box ~= nil)
 	cell.sprite:SetShown(sprite ~= nil)
 	local nx, ny = -Camera.forwardX, -Camera.forwardY -- toward the viewer
+	local worn = 0.5 + 0.5 * (cell.wear or 1) -- battered things look darker
 	if box then
 		local s = 0.5 - box.inset
 		-- The two visible sides, each running left to right on screen.
@@ -170,16 +185,17 @@ function Board:LayoutObject(cell)
 		local cx, cy, dx, dy = x - nx * s, y + ny * s, x + nx * s, y + ny * s
 		if point(ax, ay, h)[1] > point(bx, by, h)[1] then ax, ay, bx, by = bx, by, ax, ay end
 		if point(cx, cy, h)[1] > point(dx, dy, h)[1] then cx, cy, dx, dy = dx, dy, cx, cy end
-		face(self, cell.boxA, box.side, ax, ay, bx, by, h, 0, box.height, 0.95)
-		face(self, cell.boxB, box.side, cx, cy, dx, dy, h, 0, box.height, 0.68)
+		face(self, cell.boxA, box.side, ax, ay, bx, by, h, 0, box.height, 0.95 * worn)
+		face(self, cell.boxB, box.side, cx, cy, dx, dy, h, 0, box.height, 0.68 * worn)
 		cell.boxTop:SetTexture(MEDIA .. box.top)
+		cell.boxTop:SetVertexColor(worn, worn, worn)
 		setQuad(self.frame, cell.boxTop, point(x - s, y + s, h, box.height), point(x - s, y - s, h, box.height),
 			point(x + s, y + s, h, box.height), point(x + s, y - s, h, box.height))
 	end
 	if sprite then
-		local tint = cell.tint or { 1, 1, 1 }
+		local tint = cell.tint or sprite.land and self.biome.rock or sprite.leaf and self.biome.leaf or sprite.glass and self.biome.glass or { 1, 1, 1 }
 		cell.sprite:SetTexture(MEDIA .. sprite.texture)
-		cell.sprite:SetVertexColor(tint[1], tint[2], tint[3])
+		cell.sprite:SetVertexColor(tint[1] * worn, tint[2] * worn, tint[3] * worn)
 		self:Stand(cell.sprite, x, y, h, sprite.width, sprite.height, 0.06)
 	end
 	cell.tall = (box or sprite) and (box or sprite).tall
@@ -246,7 +262,14 @@ end
 
 function Board:SetObject(x, y, kind)
 	local cell = self:Cell(x, y)
-	cell.object = kind
+	cell.object, cell.wear = kind, 1
+	self:LayoutObject(cell)
+end
+
+-- share: how much of its strength is left, 0 to 1.
+function Board:SetWear(x, y, share)
+	local cell = self:Cell(x, y)
+	cell.wear = share or 1
 	self:LayoutObject(cell)
 end
 

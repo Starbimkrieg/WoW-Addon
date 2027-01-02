@@ -77,7 +77,10 @@ local function lane(battle)
 	end
 	local tiles = {}
 	for a = best.first, best.first + 3 do
-		for b = 1, best.across and map.width or map.height do tiles[#tiles + 1] = best.across and { x = b, y = a } or { x = a, y = b } end
+		for b = 1, best.across and map.width or map.height do
+			local x, y = best.across and b or a, best.across and a or b
+			if Rules.Tile(map, x, y) then tiles[#tiles + 1] = { x = x, y = y } end
+		end
 	end
 	return tiles
 end

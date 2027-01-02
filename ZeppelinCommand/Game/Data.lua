@@ -320,12 +320,25 @@ Data.fighters = {
 Data.squad = { "warrior", "hunter", "mage", "priest" }
 
 ---------------------------------------------------------------- props
+-- breaks: what is left when it is broken; that can be broken too. Everything here can be attacked, burned or blown up.
 Data.objects = {
 	crate  = { name = "Supply crate", cover = 1, hp = 4, wood = true },
+	barrel = { name = "Barrel", cover = 1, hp = 3, wood = true },
 	keg    = { name = "Powder keg", cover = 1, hp = 1, wood = true, explodes = { radius = 1, damage = { 4, 5 } } },
-	rubble = { name = "Broken stonework", cover = 1, hp = 8 },
-	ruin   = { name = "Ruined wall", cover = 2, hp = 12 },
-	tree   = { name = "Tree", cover = 2, hp = 6, wood = true },
+	rubble = { name = "Broken stonework", cover = 1, hp = 5 },
+	log    = { name = "Fallen log", cover = 1, hp = 4, wood = true },
+	bush   = { name = "Thick bush", cover = 1, hp = 2, wood = true },
+	fence  = { name = "Fence", cover = 1, hp = 3, wood = true },
+	grave  = { name = "Gravestone", cover = 1, hp = 4 },
+	bones  = { name = "Old bones", cover = 1, hp = 3 },
+	cactus = { name = "Cactus", cover = 1, hp = 3 },
+	tent   = { name = "Hide tent", cover = 2, hp = 4, wood = true },
+	tree   = { name = "Tree", cover = 2, hp = 6, wood = true, breaks = "log" },
+	crystal = { name = "Crystal", cover = 2, hp = 5 },
+	rock   = { name = "Boulder", cover = 2, hp = 8, breaks = "rubble" },
+	pillar = { name = "Broken pillar", cover = 2, hp = 6, breaks = "rubble" },
+	ruin   = { name = "Ruined wall", cover = 2, hp = 8, breaks = "rubble" },
+	brick  = { name = "Stone wall", cover = 2, hp = 8, breaks = "rubble" },
 }
 
 ---------------------------------------------------------------- map
@@ -446,12 +459,12 @@ Data.maps = {
 ---------------------------------------------------------------- lands
 -- Ground textures, tree and tints per kind of country.
 Data.biomes = {
-	jungle = { grass = "grass", tree = "palm", water = { 1, 1, 1 } },
-	forest = { grass = "grass", tree = "pine", water = { 1, 1, 1 } },
-	fel    = { grass = "felgrass", tree = "deadtree", water = { 0.6, 1, 0.3 } },
-	snow   = { grass = "snow", tree = "pine", water = { 0.9, 0.95, 1 } },
-	blight = { grass = "blight", tree = "deadtree", water = { 0.9, 0.75, 0.35 } },
-	desert = { grass = "sand", tree = "palm", water = { 1, 1, 1 } },
+	jungle = { grass = "grass", tree = "palm", water = { 1, 1, 1 }, rock = { 0.72, 0.78, 0.66 }, glass = { 0.5, 1, 0.7 } },
+	forest = { grass = "grass", tree = "pine", water = { 1, 1, 1 }, rock = { 0.75, 0.76, 0.74 }, glass = { 0.6, 0.8, 1 } },
+	fel    = { grass = "felgrass", tree = "deadtree", water = { 0.6, 1, 0.3 }, rock = { 0.6, 0.66, 0.5 }, leaf = { 1, 0.9, 0.5 }, glass = { 0.55, 1, 0.25 } },
+	snow   = { grass = "snow", tree = "pine", water = { 0.9, 0.95, 1 }, rock = { 0.88, 0.94, 1.05 }, leaf = { 0.75, 0.9, 0.95 }, glass = { 0.55, 0.85, 1 } },
+	blight = { grass = "blight", tree = "deadtree", water = { 0.9, 0.75, 0.35 }, rock = { 0.72, 0.62, 0.48 }, leaf = { 1.1, 0.75, 0.45 }, glass = { 1, 0.7, 0.3 } },
+	desert = { grass = "sand", tree = "palm", water = { 1, 1, 1 }, rock = { 0.95, 0.76, 0.52 }, glass = { 1, 0.85, 0.5 } },
 }
 
 Data.foes = {

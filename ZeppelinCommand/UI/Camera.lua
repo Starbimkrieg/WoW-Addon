@@ -147,11 +147,13 @@ function Camera:Fit()
 	local fx, fy = self.forward[1] / cos(self.PITCH), self.forward[2] / cos(self.PITCH)
 	self.zoom, self.distance = 1, 12
 	local corners = {}
-	for _, x in ipairs({ 0.5, self.map.width + 0.5 }) do
-		for _, y in ipairs({ 0.5, self.map.height + 0.5 }) do
-			local cell = self.map.tiles[math.floor(x + 0.5) > self.map.width and self.map.width or 1]
-			local tile = cell[y > 1 and self.map.height or 1]
-			corners[#corners + 1] = { x, y, tile.height }
+	-- The tiles at the rim of the world, whatever its shape.
+	for x = 1, self.map.width do
+		for y = 1, self.map.height do
+			local tile = self.map.tiles[x][y]
+			if tile and ZC.Rules.AtEdge(self.map, x, y, 1) then
+				for _, d in ipairs({ { -0.5, -0.5 }, { 0.5, -0.5 }, { -0.5, 0.5 }, { 0.5, 0.5 } }) do corners[#corners + 1] = { x + d[1], y + d[2], tile.height } end
+			end
 		end
 	end
 	local fits

@@ -194,9 +194,9 @@ Data.Affix = {}
 for _, affix in ipairs(Data.affixes) do Data.Affix[affix.id] = affix end
 
 ---------------------------------------------------------------- lands
-Data.biomes.ash = { grass = "ash", tree = "deadtree", lava = true }
-Data.biomes.hive = { grass = "sand", tree = "deadtree", water = { 0.7, 1, 0.3 } }
-Data.biomes.marsh = { grass = "grass", tree = "deadtree", water = { 0.7, 0.8, 0.5 } }
+Data.biomes.ash = { grass = "ash", tree = "deadtree", lava = true, rock = { 0.5, 0.44, 0.42 }, glass = { 1, 0.45, 0.2 } }
+Data.biomes.hive = { grass = "sand", tree = "deadtree", water = { 0.7, 1, 0.3 }, rock = { 0.85, 0.66, 0.5 }, glass = { 0.8, 0.5, 1 } }
+Data.biomes.marsh = { grass = "grass", tree = "deadtree", water = { 0.7, 0.8, 0.5 }, rock = { 0.58, 0.62, 0.52 }, leaf = { 0.8, 0.85, 0.6 }, glass = { 0.6, 1, 0.8 } }
 
 -- Saved campaigns refer to zones by their number, so only ever add to the end.
 for _, zone in ipairs({

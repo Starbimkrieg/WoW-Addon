@@ -12,6 +12,7 @@ local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, ma
 ---------------------------------------------------------------- setup
 -- options:
 --   map, biome: keys into Data.maps and Data.biomes
+--   layout: a battlefield from Data.Layout, in place of map
 --   squad: list of fighters { class = key, name, hp, maxHp, aim, display, id, isPlayer }, up to five
 --   foes, tribe: key into Data.foes, and the name in front of each enemy's title
 --   support: { totem, blessing, water, haste } from the guild hall
@@ -32,9 +33,10 @@ function Battle.New(options)
 	self.mapKey = options.map or "ruins"
 	self.biome = options.biome or "jungle"
 	self.foes, self.tribe = options.foes or "trolls", options.tribe or "Gurubashi"
-	self.place = options.place or Data.maps[self.mapKey].name
+	local source = options.layout or Data.maps[self.mapKey]
+	self.layout = options.layout
+	self.place = options.place or source.name
 
-	local source = Data.maps[self.mapKey]
 	-- Random clutter may not wall anyone off; reroll, then fall back to the plain map.
 	for attempt = 1, 20 do
 		self:BuildMap(source, options.plain or attempt == 20)
@@ -112,10 +114,11 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying", "marked", "markedDamage", "affixes", "pools" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying", "marked", "markedDamage", "affixes", "pools", "layout" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
+	saved.width, saved.height = self.map.width, self.map.height
 	for i, unit in ipairs(self.units) do
 		local copy = {}
 		for key, value in pairs(unit) do
@@ -130,8 +133,10 @@ function Battle:Save()
 		saved.tiles[x] = {}
 		for y = 1, self.map.height do
 			local tile = self.map.tiles[x][y]
-			saved.tiles[x][y] = { height = tile.height, ground = tile.ground, fire = tile.fire,
-				object = tile.object and tile.object.kind, hp = tile.object and tile.object.hp }
+			if tile then
+				saved.tiles[x][y] = { height = tile.height, ground = tile.ground, fire = tile.fire,
+					object = tile.object and tile.object.kind, hp = tile.object and tile.object.hp }
+			end
 		end
 	end
 	return saved
@@ -142,16 +147,16 @@ function Battle.Restore(saved, random)
 	for key, value in pairs(saved) do self[key] = value end
 	self.uses, self.elites = self.uses or 0, self.elites or 0
 	self.pools = self.pools or {}
-	self.tiles = nil
+	self.tiles, self.width, self.height = nil, nil, nil
 	self.random, self.events = random or math.random, {}
-	self.source = Data.maps[self.mapKey]
-	self.map = { width = #saved.tiles, height = #saved.tiles[1], tiles = {} }
+	self.source = self.layout or Data.maps[self.mapKey]
+	self.map = { width = saved.width or #saved.tiles, height = saved.height or #saved.tiles[1], tiles = {} }
 	for x = 1, self.map.width do
 		self.map.tiles[x] = {}
 		for y = 1, self.map.height do
 			local tile = saved.tiles[x][y]
-			local copy = { height = tile.height, ground = tile.ground, fire = tile.fire }
-			if tile.object then
+			local copy = tile and { height = tile.height, ground = tile.ground, fire = tile.fire }
+			if tile and tile.object then
 				copy.object = self:MakeObject(tile.object)
 				copy.object.hp = tile.hp
 			end
@@ -179,7 +184,8 @@ function Battle:BuildMap(source, plain)
 	self.source = source
 	local map = { width = #source.heights[1], height = #source.heights, tiles = {} }
 	self.map = map
-	local letters = { C = "crate", K = "keg", R = "rubble", S = "ruin", T = "tree" }
+	local letters = Data.letters
+	plain = plain or source.wild -- those are shuffled already
 	local reserved = {}
 	for _, list in ipairs({ source.squad, source.pods[1], source.pods[2], { source.boss } }) do
 		for _, spot in ipairs(list) do reserved[Rules.Key(spot[1], spot[2])] = true end
@@ -190,9 +196,9 @@ function Battle:BuildMap(source, plain)
 			local row = map.height - y + 1
 			local height = tonumber(source.heights[row]:sub(x, x))
 			local letter = source.props[row]:sub(x, x)
-			local tile = { height = height, ground = height > 1 and "stone" or "grass" }
+			local tile = { height = height, ground = height and height > 1 and not source.wild and "stone" or "grass" }
 			if self.mapKey == "ruins" and height == 1 and x >= 8 then tile.ground = "stone" end
-			if letter == "," then tile.ground = "dirt" elseif letter == "w" then tile.ground = Data.biomes[self.biome].lava and "lava" or "water" end
+			if letter == "," then tile.ground = "dirt" elseif letter == "_" then tile.ground = "stone" elseif letter == "w" then tile.ground = Data.biomes[self.biome].lava and "lava" or "water" end
 			local kind = letters[letter]
 			if not plain then
 				-- Shuffle the small cover a little so no two fights are the same.
@@ -205,7 +211,7 @@ function Battle:BuildMap(source, plain)
 				end
 			end
 			if kind then tile.object = self:MakeObject(kind) end
-			map.tiles[x][y] = tile
+			map.tiles[x][y] = height and tile or nil -- a hole in the world
 		end
 	end
 end
@@ -223,7 +229,7 @@ end
 
 function Battle:MakeObject(kind)
 	local def = Data.objects[kind]
-	return { kind = kind, name = def.name, cover = def.cover, hp = def.hp, wood = def.wood, explodes = def.explodes }
+	return { kind = kind, name = def.name, cover = def.cover, hp = def.hp, wood = def.wood, explodes = def.explodes, breaks = def.breaks }
 end
 
 function Battle:AddUnit(id, side, x, y)
@@ -288,7 +294,7 @@ function Battle:Entrances(count)
 	local nodes = Rules.Flood(self.map, first.x, first.y, 99, function() return "pass" end)
 	for _, node in pairs(nodes) do
 		local tile = Rules.Tile(self.map, node.x, node.y)
-		if (node.x <= 2 or node.y <= 2 or node.x >= self.map.width - 1 or node.y >= self.map.height - 1)
+		if Rules.AtEdge(self.map, node.x, node.y, 2)
 			and not tile.object and not tile.fire and tile.ground ~= "lava" and not self:UnitAt(node.x, node.y) then
 			local near = 99
 			for _, unit in ipairs(self:Living("player")) do near = min(near, Rules.Distance(node.x, node.y, unit.x, unit.y)) end
@@ -665,11 +671,13 @@ function Battle:Leap(unit, tile, ability)
 	self:Scorch(unit)
 end
 
--- Kegs can be shot directly; they never dodge.
+-- Kegs and cover can be attacked directly; they never dodge.
 function Battle:CanShootObject(unit, ability, x, y)
 	local tile = Rules.Tile(self.map, x, y)
-	if not tile or not tile.object or not tile.object.explodes then return false end
-	if ability.kind ~= "attack" or ability.melee then return false end
+	if not tile or not tile.object or ability.kind ~= "attack" or unit.dead then return false end
+	if ability.melee then
+		return max(abs(unit.x - x), abs(unit.y - y)) == 1 and abs(Rules.Tile(self.map, unit.x, unit.y).height - tile.height) <= 1
+	end
 	return Rules.Range(unit.x, unit.y, x, y) <= ability.range and Rules.HasLine(self.map, unit.x, unit.y, x, y)
 end
 
@@ -949,11 +957,12 @@ function Battle:DamageObject(x, y, amount)
 	if not object then return end
 	object.hp = object.hp - amount
 	if object.hp > 0 then
-		self:Emit({ type = "object", x = x, y = y, hit = true })
+		self:Emit({ type = "object", x = x, y = y, hit = true, wear = object.hp / Data.objects[object.kind].hp })
 		return
 	end
-	tile.object = nil
-	self:Emit({ type = "object", x = x, y = y, destroyed = object.kind })
+	tile.object = object.breaks and self:MakeObject(object.breaks) or nil
+	self:Emit({ type = "object", x = x, y = y, destroyed = object.kind, built = object.breaks })
+	if object.breaks and object.hp < 0 then self:DamageObject(x, y, -object.hp) return end -- what is left over goes on
 	if object.explodes then
 		self:Log("A powder keg explodes!", "warn")
 		self:Explode(x, y, object.explodes.radius, object.explodes.damage, 8, 2)
@@ -1118,7 +1127,10 @@ function Battle:Use(unit, id, target, x, y)
 		self:Spend(unit, ability)
 		self:Emit({ type = "attack", unit = unit, ability = ability, hit = true, x = unit.x, y = unit.y,
 			tx = x, ty = y, visible = true })
-		self:DamageObject(x, y, 99)
+		local object = Rules.Tile(self.map, x, y).object
+		local name, force = object.name:lower(), object.explodes and 99 or self:Roll(ability.damage) + (unit.bonus or 0) + 2
+		self:Log(("%s %s the %s."):format(unit.name, force >= object.hp and "breaks" or "damages", name))
+		self:DamageObject(x, y, force)
 	elseif kind == "attack" then
 		if not target or not self:CanTarget(unit, ability, target) then return false end
 		self:Spend(unit, ability)
@@ -1472,7 +1484,7 @@ function Battle:BurnDown()
 	for x = 1, self.map.width do
 		for y = 1, self.map.height do
 			local tile = self.map.tiles[x][y]
-			if tile.fire then
+			if tile and tile.fire then
 				if tile.object and tile.object.wood then self:DamageObject(x, y, 2) end
 				tile.fire = tile.fire - 1
 				if tile.fire <= 0 then

@@ -171,17 +171,35 @@ end
 -- Affixes may follow, as in "ogres bursting quaking".
 function Game:NewBattle(words)
 	self.campaignBattle = nil
-	local what, affixes = nil, {}
-	for word in (words or ""):gmatch("%S+") do if Data.Affix[word] then affixes[#affixes + 1] = word else what = what or word end end
+	local what, affixes, site, asked = nil, {}, nil, nil
+	for word in (words or ""):gmatch("%S+") do
+		if Data.Affix[word] then affixes[#affixes + 1] = word
+		elseif tonumber(word) then site = math.max(1, math.min(5, math.floor(tonumber(word))))
+		else what = what or word end
+	end
 	local faction = UnitFactionGroup("player")
 	local options = { faction = faction, place = "Gurubashi Ruins, Stranglethorn Vale" }
 	local boss = Data.bosses[what]
+	local fits = {}
+	for _, zone in ipairs(Data.zones) do -- by faction, or by the name of the zone: /zc skirmish feralas 3
+		if not zone.lair and what and (zone.foes == what or zone.zone:lower():gsub("[^a-z]", ""):find(what:lower():gsub("[^a-z]", ""), 1, true)) then fits[#fits + 1] = zone end
+	end
+	asked = #fits > 0 and fits[math.random(#fits)]
 	for _, zone in ipairs(Data.zones) do
-		if zone.lair == what or Data.foes[what] and zone.foes == what then
+		if boss and zone.lair == what or not boss and zone == asked then
 			options.foes, options.tribe, options.biome, options.place = zone.foes, zone.tribe, zone.biome, zone.zone
-			options.map = boss and boss.map or ({ "ruins", "hollow", "graves", "canyon", "outpost" })[math.random(5)]
+			options.map = boss and boss.map
+			if not boss then
+				options.layout = Data.Layout(zone, site or math.random(5), math.random(1000000))
+				options.place = options.layout.name .. ", " .. zone.zone
+			end
 			break
 		end
+	end
+	if not options.foes then
+		local zone = Data.zones[1]
+		options.biome, options.layout = zone.biome, Data.Layout(zone, site or math.random(5), math.random(1000000))
+		options.place = options.layout.name .. ", " .. zone.zone
 	end
 	options.enemies = 5 + (options.foes and Data.foes[options.foes].more or 0)
 	if Data.missions[what] and what ~= "boss" then
@@ -576,9 +594,12 @@ function Game:Refresh()
 				Board:Mark(other.x, other.y, "ring", friend and 0.4 or 1, friend and 1 or 0.3, 0.25, 1)
 			end
 		end
-	elseif ability.kind == "attack" and not ability.melee then
+	elseif ability.kind == "attack" then -- kegs stand out, other cover that can be broken only faintly
 		for _, cell in ipairs(Board.order) do
-			if battle:CanShootObject(unit, ability, cell.x, cell.y) then Board:Mark(cell.x, cell.y, "ring", 1, 0.6, 0.1) end
+			if battle:CanShootObject(unit, ability, cell.x, cell.y) then
+				if battle.map.tiles[cell.x][cell.y].object.explodes then Board:Mark(cell.x, cell.y, "ring", 1, 0.6, 0.1)
+				else Board:Mark(cell.x, cell.y, "ring", 0.9, 0.85, 0.7, 0.3) end
+			end
 		end
 	end
 	local aim = self.spot or (not self.target and self.hover and self.hover.x and self.hover)
@@ -591,7 +612,11 @@ function Game:Refresh()
 	end
 	local prompt
 	if not self.target and not self.spot and ability.kind ~= "self" then
-		prompt = (ability.kind == "attack" or ability.kind == "charge") and "No target in reach from here." or HINTS[ability.kind]
+		prompt = (ability.kind == "attack" or ability.kind == "charge") and (ability.kind == "attack" and "No target in reach from here. You can also attack cover to break it." or "No target in reach from here.") or HINTS[ability.kind]
+	elseif self.spot and ability.kind == "attack" then -- breaking something
+		local object, bonus = battle.map.tiles[self.spot.x][self.spot.y].object, (unit.bonus or 0) + 2
+		prompt = object.explodes and ("The %s blows up, and hurts everyone beside it."):format(object.name:lower())
+			or ("%s: sturdiness %d. Your attack never misses it, and takes off %d-%d."):format(object.name, object.hp, ability.damage[1] + bonus, ability.damage[2] + bonus)
 	elseif not odds then
 		prompt = ability.text
 	end
@@ -704,7 +729,7 @@ function Game:PreviewMove(x, y)
 end
 
 function Game:Tooltip(unit, x, y)
-	local tile = x and self.battle.map.tiles[x][y]
+	local tile = x and Rules.Tile(self.battle.map, x, y)
 	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava" or self.battle:Marked(x, y) or self.battle:Pool(x, y))) then GameTooltip:Hide() return end
 	GameTooltip:SetOwner(Board.frame, "ANCHOR_CURSOR")
 	if unit then
@@ -719,6 +744,8 @@ function Game:Tooltip(unit, x, y)
 		GameTooltip:AddLine(tile.object.name, 1, 0.82, 0)
 		GameTooltip:AddLine((tile.object.cover == 2 and "Full cover (-40 aim)" or "Half cover (-20 aim)")
 			.. (tile.object.explodes and ", explosive" or ""), 1, 1, 1)
+		local whole, left = Data.objects[tile.object.kind], tile.object.breaks and Data.objects[tile.object.breaks].name:lower()
+		if whole then GameTooltip:AddLine(("Sturdiness %d/%d. %s"):format(tile.object.hp, whole.hp, left and "Breaks into: " .. left .. "." or "Can be destroyed."), 0.75, 0.75, 0.75) end
 	end
 	if tile.ground == "lava" then GameTooltip:AddLine("Lava: 2 damage to anyone here", 1, 0.45, 0.2) end
 	if self.battle:Marked(x, y) then GameTooltip:AddLine(("Danger here on the enemy's turn: about %d damage"):format(self.battle.markedDamage), 1, 0.3, 0.2) end
@@ -1048,6 +1075,7 @@ end
 function play.object(game, e)
 	if e.hit then
 		game:Flash(e.x, e.y, { 0.8, 0.7, 0.5 }, 60, 0.25)
+		Board:SetWear(e.x, e.y, e.wear)
 		return 0.1
 	end
 	Board:SetObject(e.x, e.y, e.built)
@@ -1242,7 +1270,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar, onyxia, thaurissan or gordok, and add affixes: skirmish ogres bursting quaking), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar, onyxia, thaurissan or gordok; a zone and a place from 1 to 5: skirmish feralas 3; add affixes: skirmish ogres bursting quaking), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 

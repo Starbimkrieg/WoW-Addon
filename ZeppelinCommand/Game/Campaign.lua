@@ -371,10 +371,9 @@ function Campaign:SpawnThreat()
 	local danger = max(1, min(5, 1 + floor(rank) + self.random(0, 1) - (data.day <= 4 and 1 or 0)))
 	local home = Data.home[data.faction]
 	local distance = ((zone.x - home.x) ^ 2 + (zone.y - home.y) ^ 2) ^ 0.5
-	local maps = { "ruins", "hollow", "graves", "canyon", "outpost" }
 	local threat = {
 		id = data.nextId, zone = index, title = zone.titles[self.random(#zone.titles)],
-		danger = danger, map = maps[self.random(#maps)], travel = distance < 0.25 and 1 or distance < 0.5 and 2 or 3,
+		danger = danger, site = self:Site(zone.zone), seed = self.random(1000000), travel = distance < 0.25 and 1 or distance < 0.5 and 2 or 3,
 		days = self.random(6, 9) + 2 * self:Level("scrying"), gold = 40 + danger * 25 + self.random(0, 4) * 5,
 	}
 	data.nextId = data.nextId + 1
@@ -392,6 +391,24 @@ function Campaign:SpawnThreat()
 	table.insert(data.threats, threat)
 	self:News(zone.zone .. ": " .. threat.title .. ".", "warn")
 	return threat
+end
+
+-- A battlefield in this zone. All five have their turn before one comes back.
+function Campaign:Site(zone)
+	local data, sites = self.data, Data.sites[zone]
+	data.sites = data.sites or {}
+	local left = data.sites[zone]
+	if not left or #left == 0 then
+		left = {}
+		for i = 1, #sites do left[i] = i end
+	end
+	data.sites[zone] = left
+	return table.remove(left, self.random(#left))
+end
+
+-- What the place is called. Threats from before 0.11 have a map instead of a site.
+function Campaign.Place(threat)
+	return threat.site and Data.sites[Data.zones[threat.zone].zone][threat.site][1] or Data.maps[threat.map].name
 end
 
 -- How strong the guild is: the best squad it could send, and what the hall gives them. 0 on the first day, about 15 at the end.
@@ -534,8 +551,8 @@ function Campaign:Launch(threatId, squad, look, deploy)
 	end
 	return Battle.New({
 		deploy = deploy, mission = threat.kind, captive = captive, boss = threat.boss, affixes = affixes,
-		squad = fighters, support = support, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
-		enemies = enemies, level = level, elites = elites, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
+		squad = fighters, support = support, map = threat.map, layout = threat.site and Data.Layout(zone, threat.site, threat.seed) or nil, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
+		enemies = enemies, level = level, elites = elites, random = self.random, place = Campaign.Place(threat) .. ", " .. zone.zone,
 	})
 end
 

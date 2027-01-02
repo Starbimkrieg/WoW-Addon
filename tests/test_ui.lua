@@ -74,7 +74,7 @@ aligned()
 for _ = 1, 4 do
 	key("Q"); Board.frame.scripts.OnMouseWheel(Board.frame, 1); aligned()
 	for x = 1, 14, 3 do for y = 1, 12, 3 do
-		if Game.battle.map.tiles[x][y].height == 0 then
+		if ZC.Rules.Tile(Game.battle.map, x, y) and Game.battle.map.tiles[x][y].height == 0 then
 			local p = Board.Point(x, y, 0)
 			local px, py = Board:Pick(p[1], p[2])
 			local back = Board:Cell(px, py)
@@ -90,7 +90,7 @@ local function sweep()
 	local checked = 0
 	for x = 1, 14 do for y = 1, 12 do
 		local cell = Board:Cell(x, y)
-		if cell.height == 0 and not cell.object then
+		if cell and cell.height == 0 and not cell.object then
 			local p = Board.Point(x, y, 0)
 			local px, py = Board:Pick(p[1], p[2])
 			local front = px and Board:Cell(px, py)
@@ -109,6 +109,28 @@ Camera.kx = -Camera.kx; Game:Reproject()
 MOCK.axis = 1; Camera:Calibrate(Units.probe); assert(Camera.kx > 0 and Camera.side == 1, "other axis convention")
 MOCK.axis = -1; Camera:Calibrate(Units.probe); assert(Camera.kx > 0 and Camera.side == -1)
 Game:Reproject()
+
+-- Cover can be clicked and broken: once to aim, once more to strike.
+do
+	local b, unit, spot = Game.battle, Game.selected, nil
+	local ability = b:Ability(unit, unit.basic)
+	local x, y = unit.x, unit.y
+	for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+		local tile = ZC.Rules.Tile(b.map, x + d[1], y + d[2])
+		if not spot and tile and not tile.object and not b:UnitAt(x + d[1], y + d[2]) and tile.height == b.map.tiles[x][y].height then spot = { x + d[1], y + d[2], tile } end
+	end
+	spot[3].object = b:MakeObject("crate")
+	Board:SetObject(spot[1], spot[2], "crate")
+	Game:PressAbility(1)
+	assert(Game.ability and b:CanShootObject(unit, ability, spot[1], spot[2]))
+	point(spot[1], spot[2]) click()
+	assert(Game.spot and ZC.HUD.target.state:GetText():find("Supply crate"), "says what will happen")
+	click() settle()
+	assert(unit.ap < 2 and (not spot[3].object or spot[3].object.hp < 4), "the crate took a blow: " .. unit.ap .. " " .. (spot[3].object and spot[3].object.hp or "gone"))
+	spot[3].object, unit.ap = nil, 2
+	Board:SetObject(spot[1], spot[2], nil)
+	Game:Cancel() Game:Refresh()
+end
 
 -- A click moves the selected fighter and spends an action.
 local unit = Game.selected
