@@ -72,7 +72,7 @@ Data.abilities = {
 	},
 	heal = {
 		name = "Flash Heal", icon = "Spell_Holy_FlashHeal", kind = "heal", range = 7, damage = { 4, 6 },
-		cost = 1, ends = true, cooldown = 1, anim = "omni", bolt = "holy",
+		cost = 1, ends = true, cooldown = 2, anim = "omni", bolt = "holy",
 		text = "Restore health to an ally in sight, or to yourself.",
 	},
 	shield = {
@@ -139,7 +139,7 @@ Data.abilities = {
 	},
 	corruption = {
 		name = "Corruption", icon = "Spell_Shadow_AbominationExplosion", kind = "attack", range = 9, curve = HOLY, aim = 15,
-		damage = { 1, 1 }, cost = 1, ends = true, cooldown = 1, anim = "cast", bolt = "shadow", dot = { 3, 2 },
+		damage = { 1, 1 }, cost = 1, ends = true, anim = "cast", bolt = "shadow", dot = { 3, 2 },
 		text = "Rarely misses. The target rots for 2 damage a turn, 3 times. Ignores armor.",
 	},
 	rain_of_fire = {
@@ -150,7 +150,7 @@ Data.abilities = {
 	-- Druid
 	wrath = {
 		name = "Wrath", icon = "Spell_Nature_AbolishMagic", kind = "attack", range = 9, curve = BOLT,
-		damage = { 3, 4 }, cost = 1, ends = true, anim = "cast", bolt = "nature",
+		damage = { 3, 5 }, cost = 1, ends = true, anim = "cast", bolt = "nature",
 		text = "Best at 3 to 6 tiles.",
 	},
 	moonfire = {
@@ -165,7 +165,7 @@ Data.abilities = {
 	},
 	rejuvenation = {
 		name = "Rejuvenation", icon = "Spell_Nature_Rejuvenation", kind = "heal", range = 8, damage = { 3, 4 },
-		cost = 1, ends = true, cooldown = 1, anim = "omni", bolt = "nature",
+		cost = 1, ends = true, anim = "omni", bolt = "nature",
 		text = "Restore health to an ally in sight, or to yourself.",
 	},
 	overwatch = {
@@ -229,12 +229,12 @@ Data.fighters = {
 		Alliance = { name = "Brannoc", display = 3167 }, Horde = { name = "Gorrak", display = 4259 },
 	},
 	hunter = {
-		class = "HUNTER", title = "Hunter", hp = 9, armor = 0, aim = 72, crit = 10, dodge = 5, move = 6,
+		class = "HUNTER", title = "Hunter", hp = 10, armor = 0, aim = 72, crit = 10, dodge = 5, move = 6,
 		basic = "shoot", abilities = { "shoot", "aimed_shot", "trap", "overwatch", "hunker" },
 		Alliance = { name = "Lyrien", display = 2306 }, Horde = { name = "Zulmak", display = 1373 },
 	},
 	mage = {
-		class = "MAGE", title = "Mage", hp = 7, armor = 0, aim = 72, crit = 10, dodge = 0, move = 5,
+		class = "MAGE", title = "Mage", hp = 8, armor = 0, aim = 72, crit = 10, dodge = 0, move = 5,
 		basic = "frostbolt",
 		abilities = { "frostbolt", "fire_blast", "flamestrike", "blink", "overwatch", "hunker" },
 		Alliance = { name = "Elspeth", display = 2970 }, Horde = { name = "Morvane", display = 2134 },
@@ -249,12 +249,12 @@ Data.fighters = {
 		basic = "crusader_strike", abilities = { "crusader_strike", "hammer", "holy_light", "overwatch", "hunker" },
 	},
 	rogue = {
-		class = "ROGUE", title = "Rogue", hp = 9, armor = 0, aim = 75, crit = 15, dodge = 10, move = 7,
+		class = "ROGUE", title = "Rogue", hp = 10, armor = 0, aim = 75, crit = 15, dodge = 10, move = 7,
 		basic = "sinister_strike",
 		abilities = { "sinister_strike", "throw", "shadowstep", "evasion", "overwatch", "hunker" },
 	},
 	shaman = {
-		class = "SHAMAN", title = "Shaman", hp = 9, armor = 0, aim = 70, crit = 5, dodge = 0, move = 5,
+		class = "SHAMAN", title = "Shaman", hp = 10, armor = 0, aim = 70, crit = 5, dodge = 0, move = 5,
 		basic = "lightning_bolt", abilities = { "lightning_bolt", "earth_shock", "healing_wave", "overwatch", "hunker" },
 	},
 	warlock = {
@@ -262,7 +262,7 @@ Data.fighters = {
 		basic = "shadow_bolt", abilities = { "shadow_bolt", "corruption", "rain_of_fire", "overwatch", "hunker" },
 	},
 	druid = {
-		class = "DRUID", title = "Druid", hp = 9, armor = 0, aim = 70, crit = 5, dodge = 5, move = 6,
+		class = "DRUID", title = "Druid", hp = 10, armor = 0, aim = 70, crit = 5, dodge = 5, move = 6,
 		basic = "wrath", abilities = { "wrath", "moonfire", "roots", "rejuvenation", "overwatch", "hunker" },
 	},
 

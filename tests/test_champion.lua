@@ -69,7 +69,7 @@ b:EndSide() b:EndSide() eq(e1.status.storm, nil)
 b, me = field({ "chain_heal", "purification", "ancestral_healing" }, "shaman")
 for i = 1, 3 do b.units[i].maxHp, b.units[i].hp = 20, 5 end
 assert(b:Use(me, "t_chain_heal", b.units[2]))
-eq(b.units[2].hp, 11) eq(b.units[1].hp + b.units[3].hp, 10 + 5 + 4) assert(b.units[2].status.bulwark)
+eq(b.units[2].hp, 10) eq(b.units[1].hp + b.units[3].hp, 10 + 4 + 3) assert(b.units[2].status.bulwark)
 
 b, me, e1 = field({ "mortal_strike", "enrage", "blood_craze" }, "warrior", { weapon = { key = "sulfuras", upgrade = "crusader" } })
 calm(b)
@@ -117,16 +117,16 @@ for i = 1, 3 do b.units[i].maxHp, b.units[i].hp = 20, 5 end
 assert(b:Use(me, "t_tranquility")) for i = 1, 3 do eq(b.units[i].hp, 10) end
 me.ap = 1
 assert(b:Use(me, "rejuvenation", b.units[2])) eq(b.units[2].hp, 15)
-b:EndSide() b:EndSide() eq(b.units[2].hp, 17, "keeps healing")
+b:EndSide() b:EndSide() eq(b.units[2].hp, 16, "keeps healing")
 
 local function near(u, e) e.x, e.y = u.x + 1, u.y end
 -- Hunter
 b, me, e1 = field({ "call_wolf", "ferocity" }, "hunter")
 assert(b:Use(me, "t_call_wolf", nil, 3, 2))
 local wolf = b.units[#b.units]
-eq(wolf.name, "A's wolf") eq(wolf.maxHp, 11) eq(wolf.side, "player") eq(wolf.ap, 1)
+eq(wolf.name, "A's wolf") eq(wolf.maxHp, 8) eq(wolf.side, "player") eq(wolf.ap, 1)
 assert(not b:Use(me, "t_call_wolf", nil, 3, 1), "once")
-wolf.crit = -99 near(wolf, e1) e1.hp = 30 assert(b:Use(wolf, "pet_bite", e1)) eq(e1.hp, 25)
+wolf.crit = -99 near(wolf, e1) e1.hp = 30 assert(b:Use(wolf, "pet_bite", e1)) eq(e1.hp, 26)
 local saved = Battle.Restore(b:Save(), low)
 eq(saved.units[#saved.units].abilities[1], "pet_bite")
 for i = 1, 3 do b.units[i].dead = true end
@@ -153,7 +153,7 @@ b, me, e1, e2, e3 = field({ "killing_spree" }, "rogue") calm(b)
 assert(b:Use(me, "t_killing_spree", e1)) eq(e1.hp + e2.hp + e3.hp, 81, "all three struck")
 b, me, e1 = field({ "vanish" }, "rogue")
 near(me, e1)
-assert(b:Use(me, "t_vanish")) assert(not b:CanTarget(e1, b:Ability(e1, e1.basic), me), "unseen")
+assert(b:Use(me, "t_vanish")) eq(me.ap, 2, "free") assert(not b:CanTarget(e1, b:Ability(e1, e1.basic), me), "unseen")
 me.crit = 0 eq(Rules.HitChance(b.map, me, e1, b:Ability(me, "sinister_strike")).crit, 100)
 b:EndSide() b:EndSide() eq(me.status.stealth, 1)
 near(me, e1) b:Use(me, "sinister_strike", e1) eq(me.status.stealth, nil)
@@ -169,11 +169,13 @@ assert(b:Use(me, "t_holy_nova")) eq(e1.hp, 27) eq(b.units[2].hp, 6)
 b, me, e1, e2 = field({ "mind_control" }, "priest") calm(b)
 assert(b:Use(me, "t_mind_control", e1)) eq(e1.status.stun, 1)
 assert(e2.hp + e3.hp < 60 or b.units[6].hp < 30, "it turned on a friend")
+b, me, e1 = field({ "vampiric" }, "priest") calm(b) near(me, e1)
+me.hp = 4 b:Use(me, "smite", e1) eq(me.hp, 5, "smite drains")
 -- Paladin
 b, me = field({ "lay_hands" }, "paladin")
 b.units[2].hp = 1 assert(b:Use(me, "t_lay_hands", b.units[2])) eq(b.units[2].hp, b.units[2].maxHp) eq(me.ap, 1)
 b, me, e1 = field({ "protection" }, "paladin")
-assert(b:Use(me, "t_protection", b.units[2])) b:Hurt(b.units[2], 50) eq(b.units[2].hp, b.units[2].maxHp)
+assert(b:Use(me, "t_protection", b.units[2])) eq(me.ap, 1) b:Hurt(b.units[2], 50) eq(b.units[2].hp, b.units[2].maxHp)
 b:EndSide() assert(b.units[2].status.immune) b:EndSide() assert(not b.units[2].status.immune)
 b, me, e1, e2 = field({ "divine_storm" }, "paladin") near(me, e1) e2.x, e2.y = me.x + 1, me.y + 1
 me.hp = 5 assert(b:Use(me, "t_divine_storm")) eq(e1.hp + e2.hp, 52) eq(me.hp, 9)
@@ -186,6 +188,11 @@ assert(b:Use(me, "t_voidwalker", nil, 3, 2)) assert(b:Use(b.units[#b.units], "ta
 b, me, e1 = field({ "chaos_bolt" }, "warlock") calm(b) e1.armor = 5
 eq(Rules.HitChance(b.map, me, e1, b:Ability(me, "t_chaos_bolt")).chance, 100)
 b:Use(me, "t_chaos_bolt", e1) eq(e1.hp, 24)
+
+-- cooldowns are counted from the turn of use, so a cooldown of 1 would never be felt: no ability may start with one
+for _, class in ipairs({ "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid" }) do
+	for _, id in ipairs(Data.fighters[class].abilities) do assert(Data.abilities[id].cooldown ~= 1, id) end
+end
 
 -- gear tables
 for key, item in pairs(Data.items) do

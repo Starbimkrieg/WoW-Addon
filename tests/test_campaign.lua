@@ -49,7 +49,7 @@ eq(report.raised[1].level, 2) assert(c.data.roster[1].recovering > 0)
 eq(#c:Ready(), 0)
 c:Advance(7)
 eq(c.data.roster[1].recovering, 0, "healed")
-eq(Campaign.Strength(c.data.roster[1]), 10, "level 2 rogue")
+eq(Campaign.Strength(c.data.roster[1]), 11, "level 2 rogue")
 
 -- losing: ignored threats fill the dread meter; an empty crew with no gold ends it too
 math.randomseed(9)

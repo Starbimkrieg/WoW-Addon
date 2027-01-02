@@ -22,7 +22,7 @@ local taught = {
 		text = "Ignores cover. A hit charges the target with lightning: every attack on it deals 2 more damage until the end of its next turn.",
 	},
 	chain_heal = {
-		name = "Chain Heal", icon = "Spell_Nature_HealingWaveGreater", kind = "heal", range = 8, damage = { 4, 6 },
+		name = "Chain Heal", icon = "Spell_Nature_HealingWaveGreater", kind = "heal", range = 8, damage = { 3, 5 },
 		cost = 1, ends = true, cooldown = 3, anim = "omni", bolt = "nature", jumps = 2, leap = 5,
 		text = "Heals an ally, then leaps to two more wounded allies within 5 tiles of the last, for 1 less each time.",
 	},
@@ -38,7 +38,7 @@ local taught = {
 	},
 	shield_slam = {
 		name = "Shield Slam", icon = "INV_Shield_05", kind = "attack", melee = true, aim = 15, range = 1,
-		damage = { 3, 5 }, cost = 1, ends = true, cooldown = 3, anim = "melee", stun = 1,
+		damage = { 3, 5 }, cost = 1, ends = true, cooldown = 4, anim = "melee", stun = 1,
 		text = "Ignores cover. A hit stuns: the target loses its next turn.",
 	},
 	starfall = {
@@ -48,7 +48,7 @@ local taught = {
 	},
 	claw = {
 		name = "Claw", icon = "Ability_Druid_Rake", kind = "attack", melee = true, aim = 15, range = 1, crit = 10,
-		damage = { 3, 5 }, cost = 1, ends = true, anim = "unarmed",
+		damage = { 4, 5 }, cost = 1, ends = true, anim = "unarmed",
 		text = "A savage melee swipe. Ignores cover.",
 	},
 	pounce = {
@@ -57,8 +57,8 @@ local taught = {
 		text = "Leap onto an enemy you can see within 7 tiles, over anything in the way and without drawing reaction shots. A hit stuns.",
 	},
 	tranquility = {
-		name = "Tranquility", icon = "Spell_Nature_Tranquility", kind = "self", nova = "ally", range = 7, damage = { 3, 5 },
-		cost = 1, ends = true, cooldown = 4, anim = "omni", bolt = "nature",
+		name = "Tranquility", icon = "Spell_Nature_Tranquility", kind = "self", nova = "ally", range = 7, damage = { 3, 4 },
+		cost = 1, ends = true, cooldown = 5, anim = "omni", bolt = "nature",
 		text = "Heals you and every ally within 7 tiles, whether you can see them or not.",
 	},
 	-- Hunter
@@ -74,7 +74,7 @@ local taught = {
 	},
 	wyvern_sting = {
 		name = "Wyvern Sting", icon = "INV_Spear_02", kind = "attack", range = 11, curve = BOWS, aim = 10,
-		damage = { 1, 1 }, cost = 1, ends = true, cooldown = 4, anim = "bow", bolt = "arrow", sleep = 2,
+		damage = { 1, 1 }, cost = 1, ends = true, cooldown = 3, anim = "bow", bolt = "arrow", sleep = 2,
 		text = "A hit puts the target to sleep for 2 turns. Any damage wakes it.",
 	},
 	-- Mage
@@ -100,12 +100,12 @@ local taught = {
 	},
 	killing_spree = {
 		name = "Killing Spree", icon = "Ability_Rogue_SliceDice", kind = "charge", leaping = true, melee = true, aim = 15, range = 7,
-		damage = { 3, 5 }, cost = 1, ends = true, cooldown = 4, anim = "melee", spree = 2, leap = 5,
+		damage = { 3, 5 }, cost = 1, ends = true, cooldown = 3, anim = "melee", spree = 2, leap = 5,
 		text = "Step out of the shadows beside an enemy and strike, then do the same to two more within 5 tiles of each other.",
 	},
 	vanish = {
-		name = "Vanish", icon = "Ability_Vanish", kind = "self", cost = 1, cooldown = 4, anim = "omni", stealth = 2,
-		text = "Enemies can't see or attack you for 2 turns, or until you attack. That attack is always a critical hit if it lands. Does not end your turn.",
+		name = "Vanish", icon = "Ability_Vanish", kind = "self", cost = 0, cooldown = 4, anim = "omni", stealth = 2,
+		text = "Free. Enemies can't see or attack you for 2 turns, or until you attack. That attack is always a critical hit if it lands. Does not end your turn.",
 	},
 	-- Priest
 	infusion = {
@@ -131,12 +131,12 @@ local taught = {
 	},
 	protection = {
 		name = "Blessing of Protection", icon = "Spell_Holy_SealOfProtection", kind = "shield", immune = true, range = 7,
-		cost = 1, ends = true, cooldown = 5, anim = "omni", bolt = "holy",
-		text = "Nothing can hurt the ally you bless, or you, until your next turn.",
+		cost = 1, cooldown = 5, anim = "omni", bolt = "holy",
+		text = "Nothing can hurt the ally you bless, or you, until your next turn. Does not end your turn.",
 	},
 	divine_storm = {
 		name = "Divine Storm", icon = "Spell_Holy_SealOfVengeance", kind = "self", nova = "enemy", range = 1, damage = { 4, 6 }, mends = 2,
-		cost = 1, ends = true, cooldown = 3, anim = "melee", bolt = "holy",
+		cost = 1, ends = true, cooldown = 2, anim = "melee", bolt = "holy",
 		text = "Strikes every enemy next to you. Never misses. For each one struck, your most wounded ally recovers 2 health.",
 	},
 	-- Warlock
@@ -174,7 +174,7 @@ Data.talents = {
 			{ id = "chain_lightning", row = 3, name = "Chain Lightning", grant = "t_chain_lightning" } },
 		{ name = "Enhancement", icon = "Spell_Nature_LightningShield",
 			{ id = "rockbiter", row = 1, name = "Rockbiter Weapon", icon = "Spell_Nature_RockBiter", grant = "t_rockbiter" },
-			{ id = "sh_toughness", row = 1, name = "Toughness", icon = "Spell_Holy_Devotion", stats = { hp = 2, armor = 1 }, text = "+2 health and +1 armor." },
+			{ id = "sh_toughness", row = 1, name = "Toughness", icon = "Spell_Holy_Devotion", stats = { hp = 3, armor = 1 }, text = "+3 health and +1 armor." },
 			{ id = "ghost_wolf", row = 2, name = "Spirit of the Wolf", icon = "Spell_Nature_SpiritWolf", stats = { move = 2 }, text = "+2 movement." },
 			{ id = "sh_anticipation", row = 2, name = "Anticipation", icon = "Spell_Nature_MirrorImage", stats = { dodge = 15 }, text = "+15 dodge." },
 			{ id = "stormstrike", row = 3, name = "Stormstrike", grant = "t_stormstrike" } },
@@ -201,7 +201,7 @@ Data.talents = {
 		{ name = "Protection", icon = "Ability_Warrior_DefensiveStance",
 			{ id = "wa_toughness", row = 1, name = "Toughness", icon = "Spell_Holy_Devotion", stats = { armor = 1 }, text = "+1 armor." },
 			{ id = "shield_spec", row = 1, name = "Shield Specialization", icon = "INV_Shield_06", stats = { dodge = 10 }, text = "+10 dodge." },
-			{ id = "last_stand", row = 2, name = "Last Stand", icon = "Spell_Holy_AshesToAshes", stats = { hp = 4 }, text = "+4 health." },
+			{ id = "last_stand", row = 2, name = "Last Stand", icon = "Spell_Holy_AshesToAshes", stats = { hp = 3 }, text = "+3 health." },
 			{ id = "defiance", row = 2, name = "Defiance", icon = "Ability_Warrior_InnerRage", mods = { taunt = { cooldown = -1, reach = 3 } }, text = "Challenging Shout reaches 3 tiles further and is ready a turn sooner." },
 			{ id = "shield_slam", row = 3, name = "Shield Slam", grant = "t_shield_slam" } },
 	},
@@ -214,14 +214,14 @@ Data.talents = {
 			{ id = "starfall", row = 3, name = "Starfall", grant = "t_starfall" } },
 		{ name = "Feral Combat", icon = "Ability_Racial_BearForm",
 			{ id = "claw", row = 1, name = "Ferocity", icon = "Ability_Druid_Rake", grant = "t_claw" },
-			{ id = "thick_hide", row = 1, name = "Thick Hide", icon = "INV_Misc_Pelt_Bear_03", stats = { armor = 1, hp = 1 }, text = "+1 armor and +1 health." },
+			{ id = "thick_hide", row = 1, name = "Thick Hide", icon = "INV_Misc_Pelt_Bear_03", stats = { armor = 1, hp = 2 }, text = "+1 armor and +2 health." },
 			{ id = "feline_swiftness", row = 2, name = "Feline Swiftness", icon = "Spell_Nature_SpiritWolf", stats = { move = 2 }, text = "+2 movement." },
 			{ id = "heart_wild", row = 2, name = "Heart of the Wild", icon = "Spell_Holy_BlessingOfAgility", stats = { hp = 3, aim = 5 }, text = "+3 health and +5 aim." },
 			{ id = "pounce", row = 3, name = "Pounce", grant = "t_pounce" } },
 		{ name = "Restoration", icon = "Spell_Nature_HealingTouch",
 			{ id = "gift_nature", row = 1, name = "Gift of Nature", icon = "Spell_Nature_ProtectionformNature", stats = { heal = 2 }, text = "Your heals restore 2 more health." },
 			{ id = "imp_roots", row = 1, name = "Nature's Grasp", icon = "Spell_Nature_NaturesWrath", mods = { roots = { cooldown = -1, aim = 10 } }, text = "Entangling Roots gains 10 aim and is ready a turn sooner." },
-			{ id = "imp_rejuvenation", row = 2, name = "Improved Rejuvenation", icon = "Spell_Nature_Rejuvenation", mods = { rejuvenation = { hot = { 2, 2 } } }, text = "Rejuvenation keeps healing for 2 a turn, twice." },
+			{ id = "imp_rejuvenation", row = 2, name = "Improved Rejuvenation", icon = "Spell_Nature_Rejuvenation", mods = { rejuvenation = { hot = { 2, 1 } } }, text = "Rejuvenation keeps healing for 1 a turn, twice." },
 			{ id = "barkskin", row = 2, name = "Barkskin", icon = "Spell_Nature_StoneClawTotem", stats = { armor = 1, dodge = 5 }, text = "+1 armor and +5 dodge." },
 			{ id = "tranquility", row = 3, name = "Tranquility", grant = "t_tranquility" } },
 	},
@@ -230,24 +230,24 @@ Data.talents = {
 			{ id = "endurance", row = 1, name = "Endurance Training", icon = "Spell_Nature_Reincarnation", stats = { hp = 2 }, text = "+2 health." },
 			{ id = "pathfinding", row = 1, name = "Pathfinding", icon = "Ability_Mount_JungleTiger", stats = { move = 1 }, text = "+1 movement." },
 			{ id = "spirit_bond", row = 2, name = "Spirit Bond", icon = "Ability_Druid_DemoralizingRoar", stats = { regen = 1 }, text = "Recover 1 health at the start of each turn." },
-			{ id = "ferocity", row = 2, name = "Ferocity", icon = "INV_Misc_MonsterClaw_04", stats = { pet = 2 }, text = "Your wolf has 4 more health and deals 2 more damage." },
+			{ id = "ferocity", row = 2, name = "Ferocity", icon = "INV_Misc_MonsterClaw_04", stats = { pet = 1, crit = 8 }, text = "+8 critical chance. Your wolf has 2 more health and deals 1 more damage." },
 			{ id = "call_wolf", row = 3, name = "Call of the Wild", grant = "t_call_wolf" } },
 		{ name = "Marksmanship", icon = "Ability_Marksmanship",
 			{ id = "lethal_shots", row = 1, name = "Lethal Shots", icon = "Ability_SearingArrow", stats = { crit = 10 }, text = "+10 critical chance." },
 			{ id = "hawk_eye", row = 1, name = "Hawk Eye", icon = "Ability_TownWatch", mods = { shoot = { range = 2, aim = 5 }, aimed_shot = { range = 2, aim = 5 } }, text = "Steady Shot and Aimed Shot gain 5 aim and 2 tiles of range." },
-			{ id = "mortal_shots", row = 2, name = "Ranged Specialization", icon = "INV_Weapon_Rifle_06", mods = { shoot = { damage = 1 } }, text = "Steady Shot deals 1 more damage." },
+			{ id = "mortal_shots", row = 2, name = "Ranged Specialization", icon = "INV_Weapon_Rifle_06", stats = { damage = 1 }, text = "Your attacks deal 1 more damage." },
 			{ id = "imp_aimed", row = 2, name = "Improved Aimed Shot", icon = "INV_Spear_07", mods = { aimed_shot = { cooldown = -1, damage = 1 } }, text = "Aimed Shot deals 1 more damage and is ready a turn sooner." },
 			{ id = "kill_shot", row = 3, name = "Kill Shot", grant = "t_kill_shot" } },
 		{ name = "Survival", icon = "Ability_Hunter_SwiftStrike",
 			{ id = "clever_traps", row = 1, name = "Clever Traps", icon = "Spell_Nature_TimeStop", mods = { trap = { damage = 2, range = 1 } }, text = "Explosive Trap deals 2 more damage and can be set 1 tile further away." },
 			{ id = "hu_deterrence", row = 1, name = "Deterrence", icon = "Ability_Whirlwind", stats = { dodge = 10 }, text = "+10 dodge." },
 			{ id = "trap_mastery", row = 2, name = "Trap Mastery", icon = "Ability_Ensnare", mods = { trap = { cooldown = -2 } }, text = "Explosive Trap is ready 2 turns sooner." },
-			{ id = "surefooted", row = 2, name = "Surefooted", icon = "Ability_Kick", stats = { aim = 5, hp = 1 }, text = "+5 aim and +1 health." },
+			{ id = "surefooted", row = 2, name = "Surefooted", icon = "Ability_Kick", stats = { aim = 5, hp = 2 }, text = "+5 aim and +2 health." },
 			{ id = "wyvern_sting", row = 3, name = "Wyvern Sting", grant = "t_wyvern_sting" } },
 	},
 	mage = {
 		{ name = "Arcane", icon = "Spell_Holy_MagicalSentry",
-			{ id = "arcane_focus", row = 1, name = "Arcane Focus", icon = "Spell_Holy_Devotion", stats = { aim = 6 }, text = "+6 aim." },
+			{ id = "arcane_focus", row = 1, name = "Arcane Focus", icon = "Spell_Holy_Devotion", stats = { aim = 8 }, text = "+8 aim." },
 			{ id = "imp_blink", row = 1, name = "Improved Blink", icon = "Spell_Arcane_Blink", mods = { blink = { cooldown = -1, range = 2 } }, text = "Blink reaches 2 tiles further and is ready a turn sooner." },
 			{ id = "arcane_mind", row = 2, name = "Arcane Instability", icon = "Spell_Shadow_Teleport", stats = { damage = 1 }, text = "Your attacks deal 1 more damage." },
 			{ id = "mage_armor", row = 2, name = "Arcane Resilience", icon = "Spell_MageArmor", stats = { armor = 1 }, text = "+1 armor." },
@@ -274,13 +274,13 @@ Data.talents = {
 			{ id = "mutilate", row = 3, name = "Mutilate", grant = "t_mutilate" } },
 		{ name = "Combat", icon = "Ability_BackStab",
 			{ id = "precision", row = 1, name = "Precision", icon = "Ability_Marksmanship", stats = { aim = 8 }, text = "+8 aim." },
-			{ id = "lightning_reflexes", row = 1, name = "Lightning Reflexes", icon = "Spell_Nature_Invisibilty", stats = { dodge = 8 }, text = "+8 dodge." },
-			{ id = "imp_evasion", row = 2, name = "Improved Evasion", icon = "Spell_Shadow_ShadowWard", mods = { evasion = { cooldown = -1 } }, text = "Evasion is ready a turn sooner." },
+			{ id = "lightning_reflexes", row = 1, name = "Lightning Reflexes", icon = "Spell_Nature_Invisibilty", stats = { dodge = 10 }, text = "+10 dodge." },
+			{ id = "imp_evasion", row = 2, name = "Improved Evasion", icon = "Spell_Shadow_ShadowWard", stats = { dodge = 5 }, mods = { evasion = { cooldown = -1 } }, text = "+5 dodge, and Evasion is ready a turn sooner." },
 			{ id = "aggression", row = 2, name = "Aggression", icon = "Ability_Racial_Avatar", stats = { damage = 1 }, text = "Your attacks deal 1 more damage." },
 			{ id = "killing_spree", row = 3, name = "Killing Spree", grant = "t_killing_spree" } },
 		{ name = "Subtlety", icon = "Ability_Stealth",
 			{ id = "elusiveness", row = 1, name = "Elusiveness", icon = "Spell_Magic_LesserInvisibilty", mods = { shadowstep = { cooldown = -1, range = 2 } }, text = "Shadowstep reaches 2 tiles further and is ready a turn sooner." },
-			{ id = "opportunity", row = 1, name = "Serrated Knives", icon = "INV_ThrowingKnife_02", mods = { throw = { damage = 1, range = 2 } }, text = "Throw deals 1 more damage and reaches 2 tiles further." },
+			{ id = "opportunity", row = 1, name = "Serrated Knives", icon = "INV_ThrowingKnife_02", mods = { throw = { damage = 1, range = 2, dot = { 2, 1 } } }, text = "Throw deals 1 more damage, reaches 2 tiles further and bleeds for 1 damage a turn, twice." },
 			{ id = "camouflage", row = 2, name = "Camouflage", icon = "Ability_Stealth", stats = { move = 1, dodge = 5 }, text = "+1 movement and +5 dodge." },
 			{ id = "deadliness", row = 2, name = "Deadliness", icon = "INV_Weapon_Crossbow_11", stats = { crit = 8, aim = 5 }, text = "+8 critical chance and +5 aim." },
 			{ id = "vanish", row = 3, name = "Vanish", grant = "t_vanish" } },
@@ -296,13 +296,13 @@ Data.talents = {
 			{ id = "spiritual_healing", row = 1, name = "Spiritual Healing", icon = "Spell_Nature_MoonGlow", stats = { heal = 2 }, text = "Your heals restore 2 more health." },
 			{ id = "searing_light", row = 1, name = "Searing Light", icon = "Spell_Holy_SearingLightPriest", mods = { smite = { damage = 1 } }, text = "Smite deals 1 more damage." },
 			{ id = "inspiration", row = 2, name = "Inspiration", icon = "INV_Shield_06", stats = { ward = 1 }, text = "Anyone you heal gains 2 armor until your next turn." },
-			{ id = "imp_heal", row = 2, name = "Improved Healing", icon = "Spell_Holy_Heal02", mods = { heal = { cooldown = -1, range = 2 } }, text = "Flash Heal has no cooldown and reaches 2 tiles further." },
+			{ id = "imp_heal", row = 2, name = "Improved Healing", icon = "Spell_Holy_Heal02", mods = { heal = { cooldown = -1, range = 2 } }, text = "Flash Heal is ready a turn sooner and reaches 2 tiles further." },
 			{ id = "holy_nova", row = 3, name = "Holy Nova", grant = "t_holy_nova" } },
 		{ name = "Shadow", icon = "Spell_Shadow_ShadowWordPain",
 			{ id = "shadow_focus", row = 1, name = "Shadow Focus", icon = "Spell_Shadow_BurningSpirit", stats = { aim = 8 }, text = "+8 aim." },
 			{ id = "darkness", row = 1, name = "Darkness", icon = "Spell_Shadow_Twilight", stats = { crit = 10 }, text = "+10 critical chance." },
 			{ id = "sw_pain", row = 2, name = "Shadow Word: Pain", icon = "Spell_Shadow_ShadowWordPain", mods = { smite = { dot = { 3, 1 } } }, text = "Smite also leaves the target in pain: 1 damage a turn, 3 times." },
-			{ id = "vampiric", row = 2, name = "Vampiric Embrace", icon = "Spell_Shadow_UnsummonBuilding", stats = { siphon = 1 }, text = "Whenever your damage over time hurts an enemy, you recover 1 health." },
+			{ id = "vampiric", row = 2, name = "Vampiric Embrace", icon = "Spell_Shadow_UnsummonBuilding", stats = { siphon = 1 }, mods = { smite = { leech = 0.25 } }, text = "Smite heals you for a quarter of the damage it deals, and your damage over time heals you for 1 each time it hurts." },
 			{ id = "mind_control", row = 3, name = "Mind Control", grant = "t_mind_control" } },
 	},
 	paladin = {
@@ -328,15 +328,15 @@ Data.talents = {
 	warlock = {
 		{ name = "Affliction", icon = "Spell_Shadow_DeathCoil",
 			{ id = "imp_corruption", row = 1, name = "Improved Corruption", icon = "Spell_Shadow_AbominationExplosion", mods = { corruption = { dot = { 3, 3 } } }, text = "Corruption rots for 3 damage a turn." },
-			{ id = "suppression", row = 1, name = "Suppression", icon = "Spell_Shadow_UnsummonBuilding", stats = { aim = 6 }, text = "+6 aim." },
+			{ id = "suppression", row = 1, name = "Suppression", icon = "Spell_Shadow_UnsummonBuilding", stats = { aim = 8 }, text = "+8 aim." },
 			{ id = "siphon_life", row = 2, name = "Siphon Life", icon = "Spell_Shadow_Requiem", stats = { siphon = 1 }, text = "Whenever your damage over time hurts an enemy, you recover 1 health." },
 			{ id = "grim_reach", row = 2, name = "Grim Reach", icon = "Spell_Shadow_CallofBone", mods = { corruption = { range = 2 }, shadow_bolt = { range = 2, aim = 4 } }, text = "Corruption and Shadow Bolt reach 2 tiles further, and Shadow Bolt gains 4 aim." },
 			{ id = "seed", row = 3, name = "Seed of Corruption", grant = "t_seed" } },
 		{ name = "Demonology", icon = "Spell_Shadow_Metamorphosis",
-			{ id = "demonic_embrace", row = 1, name = "Demonic Embrace", icon = "Spell_Shadow_Metamorphosis", stats = { hp = 3 }, text = "+3 health." },
+			{ id = "demonic_embrace", row = 1, name = "Demonic Embrace", icon = "Spell_Shadow_Metamorphosis", stats = { hp = 2 }, text = "+2 health." },
 			{ id = "fel_armor", row = 1, name = "Demon Armor", icon = "Spell_Shadow_RagingScream", stats = { armor = 1 }, text = "+1 armor." },
 			{ id = "fel_vitality", row = 2, name = "Fel Vitality", icon = "Spell_Shadow_LifeDrain", stats = { regen = 1 }, text = "Recover 1 health at the start of each turn." },
-			{ id = "unholy_power", row = 2, name = "Unholy Power", icon = "Spell_Shadow_ShadowWordDominate", stats = { pet = 2 }, text = "Your voidwalker has 4 more health and deals 2 more damage." },
+			{ id = "unholy_power", row = 2, name = "Unholy Power", icon = "Spell_Shadow_ShadowWordDominate", stats = { pet = 1, aim = 5 }, text = "+5 aim. Your voidwalker has 2 more health and deals 1 more damage." },
 			{ id = "voidwalker", row = 3, name = "Summon Voidwalker", grant = "t_voidwalker" } },
 		{ name = "Destruction", icon = "Spell_Shadow_RainOfFire",
 			{ id = "imp_shadow_bolt", row = 1, name = "Improved Shadow Bolt", icon = "Spell_Shadow_ShadowBolt", mods = { shadow_bolt = { damage = 1 } }, text = "Shadow Bolt deals 1 more damage." },
@@ -349,11 +349,11 @@ Data.talents = {
 
 ---------------------------------------------------------------- companions
 Data.fighters.wolf = {
-	title = "Wolf", hp = 7, armor = 0, aim = 72, crit = 10, dodge = 10, move = 8, pet = true,
+	title = "Wolf", hp = 6, armor = 0, aim = 72, crit = 10, dodge = 10, move = 8, pet = true,
 	basic = "pet_bite", abilities = { "pet_bite", "overwatch", "hunker" }, display = 447,
 }
 Data.fighters.voidwalker = {
-	title = "Voidwalker", hp = 11, armor = 1, aim = 68, crit = 0, dodge = 0, move = 5, pet = true,
+	title = "Voidwalker", hp = 9, armor = 0, aim = 68, crit = 0, dodge = 0, move = 5, pet = true,
 	basic = "pet_torment", abilities = { "pet_torment", "taunt", "overwatch", "hunker" }, display = 1132,
 }
 Data.abilities.pet_bite = {
