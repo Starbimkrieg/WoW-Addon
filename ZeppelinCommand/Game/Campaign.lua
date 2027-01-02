@@ -16,13 +16,27 @@ Campaign.SQUAD_MAX = 4
 Campaign.DREAD_MAX = 100
 Campaign.THREATS_MAX = 4
 Campaign.TUNE = { count = 5.5, level = 0.52, late = 0.55, from = 4, elite = 3, boss = 1.2 }
+-- A harder campaign opens once the one before it has been won, by any character.
+-- level and elites are added to every enemy force; dread multiplies what ignored threats and lost squads cost.
+-- affixes: how many a threat carries, and from Severe danger on, and the final boss. chance: for threats of High danger and up.
+Campaign.DIFFICULTIES = {
+	{ id = "normal", name = "Normal", level = 0, elites = 0, dread = 1, affixes = { 0, 0, 0 }, chance = 45,
+		text = "Dangerous threats sometimes carry an affix, for more gold and better gear." },
+	{ id = "hard", name = "Hard", needs = "normal", level = 1, elites = 0, dread = 1.25, affixes = { 1, 2, 1 },
+		text = "Every threat has an affix, the worst have two, and the boss has one. Enemies are a level higher, and Dread rises faster." },
+	{ id = "mythic", name = "Mythic", needs = "hard", level = 2, elites = 1, dread = 1.5, affixes = { 2, 3, 2 },
+		text = "Two affixes on everything and three on the worst. Enemies grow to two levels higher, with more elites and far more Dread." },
+}
+Campaign.Difficulty = {}
+for _, entry in ipairs(Campaign.DIFFICULTIES) do Campaign.Difficulty[entry.id] = entry end
+Campaign.AFFIX_GOLD, Campaign.AFFIX_LOOT = 20, 8 -- percent for each affix
 Campaign.LEVELS = { 0, 5, 12, 21, 32, 46, 62, 80 } -- experience needed for levels 1 to 8
 
 -- player: { name, class, race, sex }, your own character, who joins for free.
 function Campaign.New(options)
 	local self = setmetatable({ random = options.random or math.random }, Campaign)
 	self.data = {
-		version = Campaign.VERSION, faction = options.faction == "Horde" and "Horde" or "Alliance",
+		version = Campaign.VERSION, difficulty = Campaign.Difficulty[options.difficulty] and options.difficulty or "normal", faction = options.faction == "Horde" and "Horde" or "Alliance",
 		day = 1, gold = Campaign.START_GOLD, dread = 0, nextId = 1, nextThreat = 2,
 		roster = {}, fallen = {}, threats = {}, news = {},
 		boss = options.boss, clues = 0,
@@ -41,6 +55,7 @@ function Campaign.Load(data, random)
 	if type(data) ~= "table" or data.version ~= Campaign.VERSION then return nil end
 	-- Campaigns begun before 0.3 have no gear yet.
 	data.stash, data.recipes, data.nextItem = data.stash or {}, data.recipes or {}, data.nextItem or 1
+	data.difficulty = data.difficulty or "normal" -- one for all before 0.10
 	data.hall = data.hall or {} -- nor a hall before 0.5
 	if data.hall.soulwell then -- sold in 0.5.0; now the warlocks' blessing
 		data.hall.soulwell, data.soulWait, data.gold = nil, nil, data.gold + 260
@@ -73,11 +88,25 @@ function Campaign:Track(clues)
 	for i, zone in ipairs(Data.zones) do
 		if zone.lair == data.boss then
 			data.lair = true
-			table.insert(data.threats, 1, { id = data.nextId, zone = i, title = zone.titles[1], danger = 5, map = boss.map, travel = 2, gold = 500, boss = data.boss, kind = "boss" })
+			table.insert(data.threats, 1, { id = data.nextId, zone = i, title = zone.titles[1], danger = 5, map = boss.map, travel = 2, gold = 500, boss = data.boss, kind = "boss",
+				affixes = self:Affixes(5, true) })
 			data.nextId = data.nextId + 1
 			self:News(("The lair of %s is found: %s. End this when you are ready."):format(boss.short, zone.zone), "warn")
 		end
 	end
+end
+
+function Campaign:Rules() return Campaign.Difficulty[self.data.difficulty] end
+
+-- Draws the affixes for a new threat. nil if it has none.
+function Campaign:Affixes(danger, boss)
+	local rules = self:Rules()
+	local count = rules.affixes[boss and 3 or danger >= 4 and 2 or 1]
+	if rules.chance and not boss and danger >= 3 and self.random(100) <= rules.chance then count = count + 1 end
+	local pool, list = {}, {}
+	for _, affix in ipairs(Data.affixes) do if affix.boss == nil or affix.boss == (boss or false) then pool[#pool + 1] = affix.id end end
+	for i = 1, count do list[i] = table.remove(pool, self.random(#pool)) end
+	return count > 0 and list or nil
 end
 
 function Campaign:News(text, color)
@@ -94,10 +123,11 @@ function Campaign.LevelFor(xp)
 end
 
 -- Health and aim for a fighter at their level, with talents and gear.
-function Campaign.Strength(fighter)
+-- against: the enemies they face, for traits that only count against some.
+function Campaign.Strength(fighter, against)
 	local def = Data.fighters[fighter.class]
 	local level = Campaign.LevelFor(fighter.xp)
-	local bonus = Champion.Bonus(fighter)
+	local bonus = Champion.Bonus(fighter, against)
 	return def.hp + (level - 1) + (bonus.hp or 0), def.aim + (level - 1) * 3 + (bonus.aim or 0), level
 end
 
@@ -114,6 +144,7 @@ function Campaign:Enlist(recruit, isPlayer)
 	}
 	self.data.nextId = fighter.id + 1
 	table.insert(self.data.roster, fighter)
+	self:Tell(fighter, isPlayer and "Took command of the zeppelin." or "Signed on as a " .. Data.fighters[fighter.class].title:lower() .. ".")
 	return fighter
 end
 
@@ -267,8 +298,9 @@ end
 
 -- What a won mission turns up: gear someone in the crew can use, and perhaps a recipe.
 function Campaign:Loot(threat, report)
-	if self.random(100) <= Champion.LOOT_CHANCE[threat.danger] + self:Fortune() then
-		local roll, tier = min(100, self.random(100) + self:Fortune()), 1
+	local fortune = self:Fortune() + #(threat.affixes or {}) * Campaign.AFFIX_LOOT
+	if self.random(100) <= Champion.LOOT_CHANCE[threat.danger] + fortune then
+		local roll, tier = min(100, self.random(100) + fortune), 1
 		for i, chance in ipairs(Champion.LOOT[threat.danger]) do
 			if roll <= chance then tier = i break end
 			roll = roll - chance
@@ -355,7 +387,8 @@ function Campaign:SpawnThreat()
 		end
 	end
 	if threat.kind == "rescue" then threat.captive = self:Captive(danger) end
-	threat.gold = floor(threat.gold * Data.missions[threat.kind].pay / 5 + 0.5) * 5
+	threat.affixes = self:Affixes(danger)
+	threat.gold = floor(threat.gold * Data.missions[threat.kind].pay * (1 + #(threat.affixes or {}) * Campaign.AFFIX_GOLD / 100) / 5 + 0.5) * 5
 	table.insert(data.threats, threat)
 	self:News(zone.zone .. ": " .. threat.title .. ".", "warn")
 	return threat
@@ -392,7 +425,17 @@ function Campaign.BossForce(key, might)
 	return boss.guards, boss.level + floor(extra * Campaign.TUNE.boss), min(boss.guards, floor(extra / 2))
 end
 
-function Campaign.DreadFor(danger) return 8 + danger * 3 end
+-- All of it for a threat on the map, at this campaign's difficulty. The count leaves out what affixes add.
+function Campaign:Foes(threat)
+	local rules, count, level, elites = self:Rules()
+	if threat.boss then -- hard enough as they are: the affixes do most of it
+		count, level, elites = Campaign.BossForce(threat.boss, self:Might())
+		return count, level + max(0, rules.level - 1), elites
+	else count, level, elites = Campaign.Force(threat.danger, Data.zones[threat.zone].foes, self:Might()) end
+	return count, level + min(rules.level, 1 + floor(self:Might() / 4)), elites + rules.elites
+end
+
+function Campaign:DreadFor(danger) return floor((8 + danger * 3) * self:Rules().dread + 0.5) end
 
 ---------------------------------------------------------------- time
 function Campaign:Advance(days, locked)
@@ -414,7 +457,7 @@ function Campaign:Advance(days, locked)
 				if threat.days <= 0 then
 					table.remove(data.threats, i)
 					data.tally.ignored = data.tally.ignored + 1
-					local rise = Campaign.DreadFor(threat.danger)
+					local rise = self:DreadFor(threat.danger)
 					data.dread = min(Campaign.DREAD_MAX, data.dread + rise)
 					self:News(("No one came to %s. Dread rises by %d."):format(Data.zones[threat.zone].zone, rise), "bad")
 				end
@@ -467,28 +510,30 @@ function Campaign:Launch(threatId, squad, look, deploy)
 	if data.over then return nil end
 	data.mission = { threat = threatId, squad = squad }
 	local fighters, support = {}, self:Support(squad)
-	local party = support.stats
+	local party, zone = support.stats, Data.zones[threat.zone]
 	for i, id in ipairs(squad) do
 		local fighter = self:Fighter(id)
-		local hp, aim, level = Campaign.Strength(fighter)
+		local hp, aim, level = Campaign.Strength(fighter, zone.foes)
 		fighters[i] = { id = id, class = fighter.class, name = fighter.name, isPlayer = fighter.isPlayer,
 			maxHp = hp + (party.hp or 0), aim = aim + (party.aim or 0), party = party, soulstone = support.soulstone == id or nil, level = level, display = look and look(fighter) or 0, talents = {}, gear = {} }
+		fighters[i].traits, fighters[i].against = {}, zone.foes
+		for t, trait in ipairs(fighter.traits or {}) do fighters[i].traits[t] = { id = trait.id, foes = trait.foes, who = trait.who, with = trait.with, left = trait.left } end
 		for id in pairs(fighter.talents) do fighters[i].talents[id] = true end
 		for slot, item in pairs(fighter.gear) do
 			fighters[i].gear[slot] = { key = item.key, upgrade = item.upgrade, coating = item.coating }
 			item.coating = nil -- used up by this mission
 		end
 	end
-	local zone = Data.zones[threat.zone]
-	local enemies, level, elites = Campaign.Force(threat.danger, zone.foes, self:Might())
-	if threat.boss then enemies, level, elites = Campaign.BossForce(threat.boss, self:Might()) end
+	local enemies, level, elites = self:Foes(threat)
+	local affixes
+	if threat.affixes then affixes = { unpack(threat.affixes) } end
 	local captive
 	if threat.captive then
 		local hp, aim, rank = Campaign.Strength({ class = threat.captive.class, xp = threat.captive.xp })
 		captive = { name = threat.captive.name, class = threat.captive.class, maxHp = hp, aim = aim, level = rank, display = look and look(threat.captive) or 0 }
 	end
 	return Battle.New({
-		deploy = deploy, mission = threat.kind, captive = captive, boss = threat.boss,
+		deploy = deploy, mission = threat.kind, captive = captive, boss = threat.boss, affixes = affixes,
 		squad = fighters, support = support, map = threat.map, biome = zone.biome, foes = zone.foes, tribe = zone.tribe,
 		enemies = enemies, level = level, elites = elites, random = self.random, place = Data.maps[threat.map].name .. ", " .. zone.zone,
 	})
@@ -518,12 +563,13 @@ function Campaign:Finish(battle)
 				-- Their gear comes home only if somebody is left to carry it.
 				if won then for _, slot in ipairs(Champion.SLOTS) do self:Unequip(fighter, slot) end end
 				fighter.gear = {}
+				self:Tell(fighter, ("Slain by %s."):format(fighter.killer), zone)
 				table.insert(data.fallen, 1, fighter)
 				report.fallen[#report.fallen + 1] = fighter.name
 				self:News(("%s fell in %s, slain by %s."):format(fighter.name, zone, fighter.killer), "bad")
 			else
 				local before = Campaign.LevelFor(fighter.xp)
-				fighter.xp = fighter.xp + (won and 3 or 1) + (unit.kills or 0) * 2
+				fighter.xp = fighter.xp + (won and 3 + #(threat.affixes or {}) or 1) + (unit.kills or 0) * 2
 				local after = Campaign.LevelFor(fighter.xp)
 				if after > before then report.raised[#report.raised + 1] = { name = fighter.name, level = after, points = after - before } end
 				if unit.hp < unit.maxHp then
@@ -533,6 +579,7 @@ function Campaign:Finish(battle)
 			end
 		end
 	end
+	report.stories = self:Stories(battle, Data.zones[threat.zone].foes, zone, won)
 	if won then
 		report.gold, report.dread = threat.gold, -min(data.dread, 4 + threat.danger * 2)
 		data.gold = data.gold + report.gold
@@ -559,7 +606,7 @@ function Campaign:Finish(battle)
 		if data.lair then report.clues = nil else self:Track(report.clues) end
 		self:News(("%s is safe again. %d gold earned."):format(zone, report.gold), "good")
 	else
-		report.dread = Campaign.DreadFor(threat.danger)
+		report.dread = self:DreadFor(threat.danger)
 		data.tally.lost = data.tally.lost + 1
 		self:News(("The squad sent to %s never returned. Dread rises by %d."):format(zone, report.dread), "bad")
 	end

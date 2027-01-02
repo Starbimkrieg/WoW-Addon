@@ -277,10 +277,11 @@ function Screens:UpdateHall(elapsed)
 	Board:SetCursor(unit.x, unit.y, 1, 0.82, 0.2)
 	local hp, aim, level = Campaign.Strength(fighter)
 	GameTooltip:SetOwner(self.hallPage, "ANCHOR_CURSOR")
-	GameTooltip:AddLine(fighter.name, unpack(Units:Color(unit)))
+	GameTooltip:AddLine(Campaign.Called(fighter), unpack(Units:Color(unit)))
 	GameTooltip:AddLine(("Level %d %s"):format(level, Data.fighters[fighter.class].title), 1, 1, 1)
 	GameTooltip:AddLine(("Health %d, aim %d"):format(hp, aim), 1, 1, 1)
 	GameTooltip:AddLine(("%d missions, %d kills"):format(fighter.missions, fighter.kills), 0.7, 0.7, 0.7)
+	if fighter.traits and #fighter.traits > 0 then self:TraitLines(fighter) end
 	if fighter.recovering > 0 then GameTooltip:AddLine(("Recovers in %d days"):format(fighter.recovering), 1, 0.5, 0.4) end
 	GameTooltip:Show()
 end

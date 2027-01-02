@@ -84,7 +84,12 @@ function Game:Open()
 	if self.mode then return end
 	local saved = ZC.char
 	self.campaign = Campaign.Load(saved.campaign)
-	if not self.campaign then self:NewCampaign() return end
+	if not self.campaign then
+		self:NewCampaign()
+		if self:Unlocked("hard") then Screens:Fresh() end -- there is a choice to make
+		return
+	end
+	self:Credit()
 	local mission = self.campaign.data.mission
 	if mission and saved.battle then
 		self.campaignBattle = true
@@ -98,9 +103,23 @@ function Game:Open()
 end
 
 ---------------------------------------------------------------- campaign
-function Game:NewCampaign()
+-- Harder campaigns open for every character once the one before has been won.
+function Game:Unlocked(id)
+	local needs = Campaign.Difficulty[id] and Campaign.Difficulty[id].needs
+	return not needs or (ZC.db.clears[needs] or 0) > 0
+end
+
+-- Counts a won campaign, once.
+function Game:Credit()
+	local data = self.campaign and self.campaign.data
+	if not data or data.over ~= "won" or data.credited then return end
+	data.credited = true
+	ZC.db.clears[data.difficulty] = (ZC.db.clears[data.difficulty] or 0) + 1
+end
+
+function Game:NewCampaign(difficulty)
 	local last = self.campaign and self.campaign.data.boss
-	self.campaign = Campaign.New({ faction = UnitFactionGroup("player"), player = Guild:Me(), last = last })
+	self.campaign = Campaign.New({ faction = UnitFactionGroup("player"), player = Guild:Me(), last = last, difficulty = difficulty and self:Unlocked(difficulty) and difficulty or "normal" })
 	ZC.char.campaign, ZC.char.battle = self.campaign.data, nil
 	self:ShowCamp()
 end
@@ -149,8 +168,11 @@ end
 ---------------------------------------------------------------- battles
 -- A one-off fight outside the campaign.
 -- what: an enemy such as "ogres", a kind of mission such as "rescue", or a boss such as "hakkar".
-function Game:NewBattle(what)
+-- Affixes may follow, as in "ogres bursting quaking".
+function Game:NewBattle(words)
 	self.campaignBattle = nil
+	local what, affixes = nil, {}
+	for word in (words or ""):gmatch("%S+") do if Data.Affix[word] then affixes[#affixes + 1] = word else what = what or word end end
 	local faction = UnitFactionGroup("player")
 	local options = { faction = faction, place = "Gurubashi Ruins, Stranglethorn Vale" }
 	local boss = Data.bosses[what]
@@ -175,7 +197,7 @@ function Game:NewBattle(what)
 			for _, talent in ipairs(Data.talents[class][1]) do options.squad[i].talents[talent.id] = true end
 		end
 	end
-	options.deploy = true
+	options.deploy, options.affixes = true, #affixes > 0 and affixes or nil
 	self:StartBattle(Battle.New(options))
 end
 
@@ -504,6 +526,7 @@ function Game:Refresh()
 		HUD:SetHint("Click a fighter, then a green tile to place them. Press Begin when you're ready.")
 		return
 	end
+	for _, pool in pairs(battle.pools) do Board:Mark(pool.x, pool.y, "area", 0.6, 0, 0.1, 0.75) end
 	if free then for _, spot in ipairs(battle.marked or {}) do Board:Mark(spot.x, spot.y, "area", 1, 0.15, 0.05, 0.85) end end
 	if not free or not unit or unit.dead then HUD:SetHint("") HUD:HideTarget() return end
 	Board:Mark(unit.x, unit.y, "ring", 0.4, 1, 0.4)
@@ -514,7 +537,7 @@ function Game:Refresh()
 			self.nodes = battle:Reach(unit)
 			local one = battle:MoveAllowance(unit)
 			for _, node in pairs(self.nodes) do
-				if node.stop and node.from and not battle:Marked(node.x, node.y) then -- red ground stays red
+				if node.stop and node.from and not battle:Marked(node.x, node.y) and not battle:Pool(node.x, node.y) then -- red ground stays red
 					if node.cost <= one and unit.ap >= 1 then Board:Mark(node.x, node.y, "mark", 0.25, 0.6, 1, 0.55)
 					else Board:Mark(node.x, node.y, "mark", 1, 0.8, 0.2, 0.38) end
 				end
@@ -682,7 +705,7 @@ end
 
 function Game:Tooltip(unit, x, y)
 	local tile = x and self.battle.map.tiles[x][y]
-	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava" or self.battle:Marked(x, y))) then GameTooltip:Hide() return end
+	if not unit and not (tile and (tile.object or tile.fire or tile.ground == "lava" or self.battle:Marked(x, y) or self.battle:Pool(x, y))) then GameTooltip:Hide() return end
 	GameTooltip:SetOwner(Board.frame, "ANCHOR_CURSOR")
 	if unit then
 		local color = Units:Color(unit)
@@ -691,6 +714,7 @@ function Game:Tooltip(unit, x, y)
 		if elite then GameTooltip:AddLine("Elite: " .. elite.text, 1, 0.6, 0.2) end
 		GameTooltip:AddLine(("Health %d/%d   Aim %d   Move %d%s"):format(
 			unit.hp, unit.maxHp, unit.aim, self.battle:MoveAllowance(unit), unit.armor > 0 and "   Armor " .. unit.armor or ""), 1, 1, 1)
+		if unit.traits and #unit.traits > 0 then Screens:TraitLines(unit) end
 	elseif tile.object then
 		GameTooltip:AddLine(tile.object.name, 1, 0.82, 0)
 		GameTooltip:AddLine((tile.object.cover == 2 and "Full cover (-40 aim)" or "Half cover (-20 aim)")
@@ -698,6 +722,7 @@ function Game:Tooltip(unit, x, y)
 	end
 	if tile.ground == "lava" then GameTooltip:AddLine("Lava: 2 damage to anyone here", 1, 0.45, 0.2) end
 	if self.battle:Marked(x, y) then GameTooltip:AddLine(("Danger here on the enemy's turn: about %d damage"):format(self.battle.markedDamage), 1, 0.3, 0.2) end
+	if self.battle:Pool(x, y) then GameTooltip:AddLine("Blood: heals enemies for 3, hurts your fighters for 1", 1, 0.3, 0.3) end
 	if tile.fire then GameTooltip:AddLine("Burning: 2 damage to anyone here", 1, 0.45, 0.2) end
 	GameTooltip:Show()
 end
@@ -1078,6 +1103,7 @@ function Game:Settle()
 		if not self.reported then
 			self.reported = true
 			self.report = self.campaignBattle and self.campaign:Finish(battle) or nil
+			self:Credit()
 			local record = ZC.db.record
 			record[battle.over] = (record[battle.over] or 0) + 1
 		end
@@ -1216,7 +1242,7 @@ SlashCmdList.ZEPPELINCOMMAND = function(input)
 				view.unit.name, tostring(view.unit.display), tostring(view.accepted), tostring(view.loaded)))
 		end
 	else
-		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar, onyxia, thaurissan or gordok), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
+		say("/zc opens the game. Also: skirmish (a one-off fight; try skirmish ogres, rescue, hakkar, onyxia, thaurissan or gordok, and add affixes: skirmish ogres bursting quaking), camp (back from a skirmish), scale 0.9, tokens, sound, debug.")
 	end
 end
 
@@ -1229,7 +1255,7 @@ events:SetScript("OnEvent", function(_, event, name)
 	if event == "ADDON_LOADED" and name == ADDON then
 		ZeppelinCommandDB = ZeppelinCommandDB or {}
 		ZC.db = ZeppelinCommandDB
-		ZC.db.record = ZC.db.record or {}
+		ZC.db.record, ZC.db.clears = ZC.db.record or {}, ZC.db.clears or {}
 		ZeppelinCommandCharDB = ZeppelinCommandCharDB or {}
 		ZC.char = ZeppelinCommandCharDB
 	elseif event == "PLAYER_LOGOUT" then

@@ -118,7 +118,9 @@ function Champion.Describe(stats)
 end
 
 -- Everything talents and gear add up to. Works on roster fighters and on battle units.
-function Champion.Bonus(who)
+-- against: the kind of enemy they face, for traits that only count against some. A battle unit knows its own.
+function Champion.Bonus(who, against)
+	against = against or who.against
 	local total = {}
 	local function add(stats) for key, value in pairs(stats or {}) do total[key] = (total[key] or 0) + value end end
 	for id in pairs(who.talents or {}) do if talentById[id] then add(talentById[id].stats) end end
@@ -126,6 +128,9 @@ function Champion.Bonus(who)
 		if Data.items[item.key] then add(Data.items[item.key].stats) end
 		if item.upgrade and Champion.Recipe[item.upgrade] then add(Champion.Recipe[item.upgrade].stats) end
 		if item.coating and Champion.Recipe[item.coating] then add(Champion.Recipe[item.coating].stats) end
+	end
+	for _, trait in ipairs(who.traits or {}) do
+		if Data.traits[trait.id] and (not trait.foes or trait.foes == against) then add(Data.traits[trait.id].stats) end
 	end
 	add(who.party) -- the totem and blessing of this mission
 	return total
@@ -177,9 +182,11 @@ end
 function Champion.Enter(unit, fighter)
 	unit.talents, unit.gear, unit.level = fighter.talents, fighter.gear, fighter.level or 1
 	unit.party, unit.soulstone = fighter.party, fighter.soulstone
+	unit.traits, unit.against = fighter.traits, fighter.against
 	Champion.Equip(unit)
 	local bonus = Champion.Bonus(unit)
 	for _, key in ipairs({ "armor", "crit", "dodge", "move" }) do unit[key] = unit[key] + (bonus[key] or 0) end
 	unit.perks = {}
-	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "zeal", "siphon", "shatter", "pet", "thorns" }) do unit.perks[key] = bonus[key] end
+	for _, key in ipairs({ "regen", "ward", "enrages", "burn", "icy", "killheal", "zeal", "siphon", "shatter", "pet", "thorns",
+		"cornered", "singed", "fireproof", "lone", "watchful", "heights", "giantkiller" }) do unit.perks[key] = bonus[key] end
 end

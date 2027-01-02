@@ -321,13 +321,43 @@ assert(not Screens.over.hidden)
 press(Screens.over.again)
 assert(Game.campaign.data.day == 1 and #Game.campaign.data.fallen == 0 and Screens.over.hidden)
 
--- abandoning takes two clicks
+-- abandoning asks how hard the next one should be; harder ones open with a win
 press(Screens.hallPage.doors.memorial)
-local old = Game.campaign
+local old, over = Game.campaign, Screens.over
 press(Screens.card.action)
-assert(Game.campaign == old)
-press(Screens.card.action)
-assert(Game.campaign ~= old)
+assert(Game.campaign == old and not over.hidden and over.rows[2].disabled)
+press(over.cancel)
+assert(over.hidden and Game.campaign == old)
+old.data.over = "won" Game:Credit() Game:Credit() old.data.over = nil
+assert(ZC.db.clears.normal == 1, "counted once")
+press(Screens.card.action) press(over.rows[2])
+assert(over.again.label.text == "Begin on Hard" and over.rows[3].disabled)
+press(over.again)
+assert(Game.campaign ~= old and over.hidden and Game.campaign.data.difficulty == "hard")
+press(Screens.tabs.map)
+assert(#Game.campaign.data.threats[1].affixes >= 1 and not Screens.side.affixes[1].hidden)
+Screens.side.affixes[1].scripts.OnEnter(Screens.side.affixes[1])
+
+-- a fighter's story, on the crew page, on the map and among the fallen
+do
+	local c = Game.campaign
+	local me = c.data.roster[1]
+	c:Gain(me, "wary", "Feralas", { foes = Data.zones[c.data.threats[1].zone].foes })
+	c:Gain(me, "scarred", "Feralas")
+	Screens:Refresh()
+	Screens.side.rows[1].scripts.OnEnter(Screens.side.rows[1])
+	assert(Screens.side.rows[1].name.text:find("wary", 1, true))
+	press(Screens.tabs.hall) press(Screens.hallPage.doors.roster) press(Screens.card.story)
+	local panel = Screens.storyPanel
+	assert(not panel.hidden and not panel.rows[2].hidden and panel.rows[3].hidden and panel.tale.text:find("never quite healed", 1, true))
+	assert(Screens.card.name.text == me.name .. " the Scarred")
+	press(Screens.card.story) assert(panel.hidden)
+	me.died, me.where, me.killer = 1, "Feralas", "an ogre"
+	table.insert(c.data.fallen, 1, me)
+	press(Screens.tabs.hall) press(Screens.hallPage.doors.memorial) press(Screens.card.story)
+	assert(not panel.hidden and Screens.card.talents.hidden) press(panel.back) assert(panel.hidden and not Screens.list.hidden)
+	table.remove(c.data.fallen, 1)
+end
 
 -- a skirmish leaves the campaign alone
 SlashCmdList.ZEPPELINCOMMAND("skirmish")

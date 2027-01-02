@@ -7,6 +7,7 @@ local ICONS = "Interface\\Icons\\"
 local QUALITY = { { 0.12, 1, 0 }, { 0.25, 0.55, 1 }, { 0.72, 0.35, 1 }, { 1, 0.5, 0 } }
 local SLOT_NAMES = { weapon = "Weapon", chest = "Chest", trinket = "Trinket" }
 local STASH_ROWS = 7
+local max = math.max
 local HILITE = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
 
 local function itemIcon(key)
@@ -59,14 +60,18 @@ end
 function Screens:CreateChampions(root)
 	self:CreateTalents()
 	self:CreateGear()
+	self:CreateStory()
 	self:CreateWorkshop(root)
 	local card = self.card
-	card.talents = HUD.Button(card, "Talents", 170, function() self:OpenSub("talents") end)
-	card.talents:SetPoint("BOTTOMLEFT", 20, 16)
+	card.talents = HUD.Button(card, "Talents", 118, function() self:OpenSub("talents") end)
+	card.talents:SetPoint("BOTTOMLEFT", 18, 16)
 	card.talents:SetHeight(34)
-	card.gear = HUD.Button(card, "Gear", 170, function() self:OpenSub("gear") end)
-	card.gear:SetPoint("BOTTOMRIGHT", -20, 16)
+	card.gear = HUD.Button(card, "Gear", 118, function() self:OpenSub("gear") end)
+	card.gear:SetPoint("BOTTOM", 0, 16)
 	card.gear:SetHeight(34)
+	card.story = HUD.Button(card, "Story", 118, function() self:OpenSub("story") end)
+	card.story:SetPoint("BOTTOMRIGHT", -18, 16)
+	card.story:SetHeight(34)
 end
 
 -- Pressing the same button again goes back to the crew list.
@@ -310,6 +315,56 @@ function Screens:RefreshGear()
 	end
 	panel.empty:SetText(#stash == 0 and "Nothing in the hold. Won missions bring back gear, and dangerous ones bring back better gear." or "")
 	panel.more:SetText(#stash > STASH_ROWS and "Scroll for more" or "")
+end
+
+---------------------------------------------------------------- story
+function Screens:CreateStory()
+	local panel = self:CreateSub("Story")
+	self.storyPanel = panel
+	panel.rows = {}
+	for i = 1, Campaign.TRAITS_MAX + 2 do
+		local row = iconRow(panel, 692, 46, function() end)
+		row:SetPoint("TOPLEFT", 14, -44 - (i - 1) * 50)
+		panel.rows[i] = row
+	end
+	panel.taleTitle = HUD.Text(panel, "GameFontNormal", GOLD)
+	panel.taleTitle:SetText("What happened")
+	panel.tale = HUD.Text(panel, "GameFontHighlight")
+	panel.tale:SetWidth(680)
+	if panel.tale.SetSpacing then panel.tale:SetSpacing(5) end
+	panel.hint = HUD.Text(panel, "GameFontHighlightSmall", GREY, "CENTER")
+	panel.hint:SetPoint("BOTTOM", 0, 14)
+	panel.hint:SetWidth(680)
+	panel.hint:SetText("Close calls, fire, lost friends and great deeds all leave their mark, good or bad.")
+end
+
+function Screens:RefreshStory()
+	local panel, fighter = self.storyPanel, self.pick
+	local traits = fighter.traits or {}
+	panel.title:SetText("The story of " .. Campaign.Called(fighter))
+	panel.back:SetText(self.page == "memorial" and "Back to the fallen" or "Back to the crew")
+	for i, row in ipairs(panel.rows) do
+		local trait = traits[i]
+		row:SetShown(trait ~= nil)
+		if trait then
+			local name, text, def = Champion.Trait(trait)
+			shade(row, false)
+			row.icon:SetTexture(ICONS .. def.icon)
+			row.name:SetText(name)
+			row.name:SetTextColor(unpack(Screens.MOODS[def.mood]))
+			row.text:SetText(text)
+		end
+	end
+	local top = -56 - #traits * 50
+	panel.taleTitle:ClearAllPoints()
+	panel.taleTitle:SetPoint("TOPLEFT", 16, top)
+	panel.tale:ClearAllPoints()
+	panel.tale:SetPoint("TOPLEFT", 16, top - 22)
+	local lines, tale = {}, fighter.tale or {}
+	for i = max(1, #tale - 11), #tale do
+		lines[#lines + 1] = ("|cff999999Day %d%s|r   %s"):format(tale[i].day, tale[i].where and ", " .. tale[i].where or "", tale[i].text)
+	end
+	panel.tale:SetText(#lines > 0 and table.concat(lines, "\n") or "Nothing worth telling yet. Battles will see to that.")
 end
 
 ---------------------------------------------------------------- workshop

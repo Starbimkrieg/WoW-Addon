@@ -113,6 +113,7 @@ end
 -- What the squad brought from the guild hall.
 function HUD:SetSupport(battle)
 	local lines = { "|cffffd100" .. battle:Objective() .. "|r" }
+	for _, id in ipairs(battle.affixes or {}) do lines[#lines + 1] = "|cffff88ff" .. Data.Affix[id].name .. ":|r " .. Data.Affix[id].text end
 	for _, totem in ipairs(Data.totems) do if totem.id == battle.totem then lines[#lines + 1] = totem.name .. ": " .. totem.text end end
 	local blessing = battle.blessing and Data.blessings[battle.blessing]
 	if blessing then lines[#lines + 1] = blessing.name .. ": " .. blessing.text end
@@ -225,7 +226,7 @@ end
 
 ---------------------------------------------------------------- target panel
 function HUD:CreateTarget(root)
-	local p = panel(root, 232, 300, 0.9)
+	local p = panel(root, 232, 330, 0.9)
 	p:SetPoint("RIGHT", -10, 10)
 	p.title = text(p, "GameFontNormal", GOLD)
 	p.title:SetPoint("TOPLEFT", 12, -12)
@@ -238,7 +239,7 @@ function HUD:CreateTarget(root)
 	p.damage = text(p, "GameFontHighlightSmall", nil, "RIGHT")
 	p.damage:SetPoint("TOPRIGHT", -12, -60)
 	p.lines = {}
-	for i = 1, 7 do
+	for i = 1, 9 do
 		local label, value = text(p, "GameFontHighlightSmall"), text(p, "GameFontHighlightSmall", nil, "RIGHT")
 		label:SetPoint("TOPLEFT", 12, -90 - (i - 1) * 14)
 		value:SetPoint("TOPRIGHT", -12, -90 - (i - 1) * 14)
@@ -285,17 +286,19 @@ function HUD:ShowTarget(ability, target, odds, prompt)
 	p.damage:SetText(ability.damage and ability.damage[1] < 30 and ability.damage[1] .. "-" .. ability.damage[2]
 		.. ((ability.kind == "heal" or ability.nova == "ally") and " healing" or " damage") or "")
 	if odds then
-		local state = STATES[odds.state]
+		local state, shown = STATES[odds.state], 0
 		p.state:SetText(state[1])
 		p.state:SetTextColor(unpack(state[2]))
 		p.chance:SetText(odds.chance .. "%")
 		p.damage:SetText(p.damage:GetText() .. "\n" .. odds.crit .. "% crit")
-		for i, part in ipairs(odds.parts) do
-			if p.lines[i] then
-				p.lines[i][1]:SetText(part[1])
-				p.lines[i][2]:SetText((part[2] > 0 and i > 1 and "+" or "") .. part[2])
+		for _, part in ipairs(odds.parts) do
+			local line = part[2] ~= 0 and p.lines[shown + 1]
+			if line then
+				shown = shown + 1
+				line[1]:SetText(part[1])
+				line[2]:SetText((part[2] > 0 and shown > 1 and "+" or "") .. part[2])
 				local good = part[2] > 0
-				p.lines[i][2]:SetTextColor(good and 0.5 or 1, good and 1 or 0.45, good and 0.5 or 0.4)
+				line[2]:SetTextColor(good and 0.5 or 1, good and 1 or 0.45, good and 0.5 or 0.4)
 			end
 		end
 	else
@@ -349,13 +352,13 @@ end
 function HUD:SetHint(message) self.hint:SetText(message or "") end
 
 function HUD:CreateResult(root)
-	local p = panel(root, 400, 300, 0.95)
+	local p = panel(root, 480, 300, 0.95)
 	p:SetPoint("CENTER", 0, 30)
 	p.title = text(p, "GameFontNormalHuge", GOLD, "CENTER")
 	p.title:SetPoint("TOP", 0, -24)
 	p.body = text(p, "GameFontHighlight", nil, "CENTER")
 	p.body:SetPoint("TOP", 0, -66)
-	p.body:SetWidth(330)
+	p.body:SetWidth(450)
 	p.again = button(p, "New Battle", 170, function() self.game:AfterBattle() end)
 	p.again:SetPoint("BOTTOM", 0, 20)
 	self.result = p
@@ -389,6 +392,9 @@ function HUD:ShowResult(battle, report)
 		if report.recipe then lines[#lines + 1] = "|cffffd100Recipe learned: " .. ZC.Champion.Recipe[report.recipe].name .. "|r" end
 		for _, entry in ipairs(report.raised) do
 			lines[#lines + 1] = ("|cff88ff88%s reaches level %d: +%d talent %s|r"):format(entry.name, entry.level, entry.points, entry.points == 1 and "point" or "points")
+		end
+		for _, entry in ipairs(report.stories or {}) do
+			lines[#lines + 1] = ("%s%s: %s|r"):format(entry.mood == "bad" and "|cffff7766" or entry.mood == "mixed" and "|cffffcc66" or "|cff88ff88", entry.name, entry.trait)
 		end
 		for _, entry in ipairs(report.wounded) do
 			lines[#lines + 1] = ("|cffffbb66%s needs %d days to recover|r"):format(entry.name, entry.days)

@@ -154,6 +154,7 @@ function AI.Act(battle, unit)
 		local foe, shot = bestShot(battle, unit, ability, node.x, node.y, targets)
 		local score = shot * (melee and 3 or 2) - danger(battle, unit, node.x, node.y, foes) * (melee and 0.3 or 1) * caution
 		score = score - (field[node.key] or 50) * (foe and 0.02 or 0.45) - node.cost * 0.03
+		if unit.hp < unit.maxHp and battle:Pool(node.x, node.y) then score = score + 1.5 end -- sanguine blood heals
 		if not bestScore or score > bestScore then best, bestScore, bestFoe = node, score, foe end
 	end
 	if best and best.from then battle:Move(unit, best.x, best.y) end

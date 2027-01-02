@@ -1,6 +1,6 @@
 -- Mission types, the newer enemies' tricks, and the final boss.
 local ZC = {}
-for _, file in ipairs({ "Rules", "Data", "Enemies", "Trees", "Champion", "Battle", "Bosses", "AI", "Campaign", "Hall", "Looks" }) do
+for _, file in ipairs({ "Rules", "Data", "Enemies", "Trees", "Champion", "Battle", "Bosses", "AI", "Campaign", "Hall", "Stories", "Looks" }) do
 	assert(loadfile(ROOT .. "/ZeppelinCommand/Game/" .. file .. ".lua"))("ZeppelinCommand", ZC)
 end
 local Rules, Data, Battle, Campaign = ZC.Rules, ZC.Data, ZC.Battle, ZC.Campaign

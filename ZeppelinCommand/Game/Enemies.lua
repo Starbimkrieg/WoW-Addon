@@ -175,6 +175,24 @@ Data.elites = {
 Data.Elite = {}
 for _, elite in ipairs(Data.elites) do Data.Elite[elite.id] = elite end
 
+-- Affixes change a whole battle. Battle:Has(id) is where they take hold.
+-- boss: true for final battles only, false for all others only.
+Data.affixes = {
+	{ id = "fortified", name = "Fortified", icon = "Ability_Warrior_DefensiveStance", text = "Enemies have a quarter more health." },
+	{ id = "teeming", name = "Teeming", icon = "Spell_Nature_Regeneration", text = "A quarter more enemies." },
+	{ id = "raging", name = "Raging", icon = "Ability_Racial_BloodRage", text = "Enemies at half health or less move faster and hit for 2 more." },
+	{ id = "bolstering", name = "Bolstering", icon = "Ability_Warrior_BattleShout", text = "A dying enemy gives its friends within 3 tiles +2 health and +1 damage." },
+	{ id = "bursting", name = "Bursting", icon = "Spell_Shadow_CorpseExplode", text = "Enemies burst when they die: 2 damage to fighters right beside them." },
+	{ id = "sanguine", name = "Sanguine", icon = "Spell_Shadow_LifeDrain02", text = "Dead enemies leave a pool of blood. It heals enemies in it for 3 a turn, and hurts your fighters for 1." },
+	{ id = "volcanic", name = "Volcanic", icon = "Spell_Fire_SelfDestruct", text = "Every other turn the ground erupts under two fighters. It turns red first.", boss = false },
+	{ id = "necrotic", name = "Necrotic", icon = "Spell_Shadow_DeathCoil", text = "Enemy melee hits stop all healing on a fighter for a turn." },
+	{ id = "quaking", name = "Quaking", icon = "Spell_Nature_Earthquake", text = "Every third round, fighters standing side by side at the end of your turn take 2 damage." },
+	{ id = "grievous", name = "Grievous", icon = "Ability_BackStab", text = "Fighters below half health lose 1 health each turn until healed." },
+	{ id = "tyrannical", name = "Tyrannical", icon = "Ability_Warrior_Challange", text = "The boss has a fifth more health and hits for 1 more.", boss = true },
+}
+Data.Affix = {}
+for _, affix in ipairs(Data.affixes) do Data.Affix[affix.id] = affix end
+
 ---------------------------------------------------------------- lands
 Data.biomes.ash = { grass = "ash", tree = "deadtree", lava = true }
 Data.biomes.hive = { grass = "sand", tree = "deadtree", water = { 0.7, 1, 0.3 } }

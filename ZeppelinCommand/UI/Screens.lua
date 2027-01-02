@@ -6,6 +6,7 @@ ZC.Screens = Screens
 
 local GOLD, WHITE, GREY = { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.6, 0.6, 0.6 }
 local COLORS = { good = { 0.5, 1, 0.5 }, bad = { 1, 0.4, 0.35 }, warn = { 1, 0.75, 0.3 } }
+Screens.MOODS = { good = { 0.5, 1, 0.5 }, bad = { 1, 0.45, 0.4 }, mixed = { 1, 0.82, 0.4 } }
 local AZEROTH = 947
 local MAP_W, MAP_H = 822, 548
 local ROWS = 12
@@ -105,7 +106,7 @@ function Screens:Open(page, pick, sub)
 	if page ~= "hall" then self:LeaveHall() end
 	self.page, self.offset, self.pick, self.sub, self.subOffset = page, 0, pick, sub, 0
 	self.classes:Hide()
-	self.armed = nil
+	self.fresh = nil
 	if page == "recruit" or page == "roster" then Guild:Request() Guild:Scan() end
 	self:Refresh()
 end
@@ -127,6 +128,7 @@ end
 function Screens:Refresh()
 	local data = self.campaign.data
 	self.day:SetText("Day " .. data.day)
+	self.game.title:SetText("Zeppelin Command" .. (data.difficulty ~= "normal" and "  -  " .. self.campaign:Rules().name or ""))
 	self.gold:SetText(data.gold .. " |cffffd100gold|r")
 	self.dread:SetValue(data.dread)
 	self.dread.label:SetText("Dread " .. data.dread .. " / " .. Campaign.DREAD_MAX)
@@ -144,8 +146,8 @@ function Screens:Refresh()
 	self.tabs.hall:SetText(points > 0 and ("Guild Hall (+%d)"):format(points) or "Guild Hall")
 	self.points = points
 	if self.page == "hall" then self:RefreshHall() elseif self.page == "map" then self:RefreshMap() elseif self.page == "workshop" then self:RefreshWorkshop() else self:RefreshList() end
-	self.over:SetShown(data.over ~= nil)
-	if data.over then self:RefreshOver() end
+	self.over:SetShown(data.over ~= nil or self.fresh ~= nil)
+	if data.over or self.fresh then self:RefreshOver() end
 end
 
 ---------------------------------------------------------------- world map
@@ -186,6 +188,24 @@ function Screens:CreateMap(root)
 	side.title:SetWidth(272)
 	side.zone = HUD.Text(side, "GameFontHighlight")
 	side.zone:SetPoint("TOPLEFT", 14, -34)
+	side.affixes = {}
+	for i = 1, 4 do
+		local icon = CreateFrame("Button", nil, side)
+		icon:SetSize(24, 24)
+		icon:SetPoint("TOPRIGHT", -12 - (i - 1) * 27, -28)
+		icon.art = icon:CreateTexture(nil, "ARTWORK")
+		icon.art:SetAllPoints()
+		icon.art:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		icon:SetScript("OnEnter", function()
+			GameTooltip:SetOwner(icon, "ANCHOR_LEFT")
+			GameTooltip:AddLine(icon.affix.name, 1, 0.5, 1)
+			GameTooltip:AddLine(icon.affix.text, 1, 1, 1, true)
+			GameTooltip:AddLine(("Each affix adds %d%% gold, 1 experience and better loot."):format(Campaign.AFFIX_GOLD), 0.6, 0.9, 0.6, true)
+			GameTooltip:Show()
+		end)
+		icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		side.affixes[i] = icon
+	end
 	side.facts = HUD.Text(side, "GameFontHighlightSmall")
 	side.facts:SetPoint("TOPLEFT", 14, -56)
 	side.facts:SetWidth(272)
@@ -211,6 +231,14 @@ function Screens:CreateMap(root)
 		row:SetScript("OnClick", function(_, button)
 			if button == "RightButton" and not self.flight then self:Open("roster", row.fighter, "gear") else self:ToggleSquad(row.fighter) end
 		end)
+		row:SetScript("OnEnter", function()
+			if not row.fighter then return end
+			GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+			GameTooltip:AddLine(Campaign.Called(row.fighter), classColor(row.fighter.class))
+			self:TraitLines(row.fighter)
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		side.rows[i] = row
 	end
 	side.launch = HUD.Button(side, "Launch", 150, function() self:Launch() end)
@@ -310,7 +338,8 @@ function Screens:RefreshMap()
 		pin:SetSize(threat.boss and 44 or 34, threat.boss and 44 or 34)
 		pin.icon:SetVertexColor(color[1], color[2], color[3])
 		pin.glow:SetVertexColor(color[1], color[2], color[3], threat.id == self.threat and 0.95 or 0.25)
-		pin.label:SetText(Data.zones[threat.zone].zone .. "\n" .. (threat.days and threat.days .. (threat.days == 1 and " day" or " days") or "final battle"))
+		pin.label:SetText(Data.zones[threat.zone].zone .. "\n" .. (threat.days and threat.days .. (threat.days == 1 and " day" or " days") or "final battle")
+			.. (threat.affixes and "  |cffff88ff+" .. #threat.affixes .. "|r" or ""))
 		pin:Show()
 	end
 	for i = #data.threats + 1, #self.pins do self.pins[i]:Hide() end
@@ -327,10 +356,16 @@ function Screens:RefreshMap()
 	end
 
 	local threat = self.threat and campaign:Threat(self.threat)
+	for i, icon in ipairs(side.affixes) do
+		icon.affix = threat and threat.affixes and Data.Affix[threat.affixes[i]]
+		icon:SetShown(icon.affix ~= nil)
+		if icon.affix then icon.art:SetTexture("Interface\\Icons\\" .. icon.affix.icon) end
+	end
+	local facing = threat and Data.zones[threat.zone].foes
 	if threat then
 		local zone = Data.zones[threat.zone]
-		local enemies, _, elites = Campaign.Force(threat.danger, zone.foes, campaign:Might())
-		if threat.boss then _, _, elites = Campaign.BossForce(threat.boss, campaign:Might()) end
+		local enemies, _, elites = campaign:Foes(threat)
+		for _, id in ipairs(threat.affixes or {}) do if id == "teeming" then enemies = ZC.Battle.Teem(enemies) end end
 		local lessons = {}
 		for _, recipe in ipairs(Data.recipes) do
 			if recipe.foes == zone.foes and not campaign:Knows(recipe) then lessons[#lessons + 1] = recipe.name end
@@ -347,7 +382,7 @@ function Screens:RefreshMap()
 				or ("Foes: about %d %s %s%s"):format(enemies, zone.tribe == "Restless" and "restless" or zone.tribe, Data.foes[zone.foes].plural,
 					elites > 0 and (", |cffff9933%d elite|r"):format(math.min(elites, enemies)) or ""),
 			("Danger: %s    Flight: %d %s%s"):format(DANGER_NAMES[threat.danger], days, days == 1 and "day" or "days", threat.boss and "" or "    " .. threat.gold .. " gold"),
-			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", Campaign.DreadFor(threat.danger)) or Data.bosses[threat.boss].wait,
+			threat.days and ("If ignored for %d more %s: Dread +%d"):format(threat.days, threat.days == 1 and "day" or "days", campaign:DreadFor(threat.danger)) or Data.bosses[threat.boss].wait,
 			threat.boss and "" or #lessons > 0 and "Recipes: " .. table.concat(lessons, ", ") or "No recipes left to find here",
 		}
 		for i = #lines, 1, -1 do if lines[i] == "" then table.remove(lines, i) end end
@@ -371,7 +406,8 @@ function Screens:RefreshMap()
 		if fighter then
 			local chosen = self:InSquad(fighter.id)
 			local hp, _, level = Campaign.Strength(fighter)
-			row.name:SetText(fighter.name)
+			local feels = facing and Campaign.Feels(fighter, facing) or 0
+			row.name:SetText(fighter.name .. (feels > 0 and "  |cff66ff66(keen)|r" or feels < 0 and "  |cffff7766(wary)|r" or ""))
 			row.name:SetTextColor(classColor(fighter.class))
 			row.info:SetText(fighter.recovering > 0 and ("|cffff8866hurt, %dd|r"):format(fighter.recovering)
 				or (campaign:Points(fighter) > 0 and "|cff66ff66+" .. campaign:Points(fighter) .. "|r  " or "") .. ("%s  Lv %d  %d hp"):format(Data.fighters[fighter.class].title, level, hp))
@@ -386,6 +422,15 @@ function Screens:RefreshMap()
 	side.wait:SetEnabled(not self.flight and not data.over)
 	if #data.roster < 4 and not self.flight then why = "Visit the Recruit tab to fill the squad." end
 	side.why:SetText(why or "")
+end
+
+-- What a fighter's story does for them, as tooltip lines. Against the chosen threat, what matters most stands out.
+function Screens:TraitLines(fighter)
+	for _, trait in ipairs(fighter.traits or {}) do
+		local name, text, def = Champion.Trait(trait)
+		GameTooltip:AddLine(name .. ": " .. text, unpack(Screens.MOODS[def.mood]))
+	end
+	if #(fighter.traits or {}) == 0 then GameTooltip:AddLine("No story to tell yet.", 0.6, 0.6, 0.6) end
 end
 
 function Screens:InSquad(id)
@@ -704,11 +749,13 @@ function Screens:RefreshList()
 			if recruiting then
 				row.info:SetText(person.hired and "Mercenary" or ("Level %d%s"):format(person.level, person.online and "   |cff66ff66online|r" or ""))
 			elseif self.page == "memorial" then
+				row.name:SetText(Campaign.Called(person))
 				row.info:SetText(("Day %d, %s, slain by %s"):format(person.died, person.where, person.killer))
 			else
 				local _, _, level = Campaign.Strength(person)
 				local path = self.campaign:Path(person)
 				row.middle:SetText(describe(person) .. (path ~= "" and "   |cffffd100" .. path .. "|r" or ""))
+				row.name:SetText(Campaign.Called(person))
 				if points > 0 and person ~= self.pick then row.back:SetColorTexture(0.1, 0.24, 0.1, 0.6) end
 				row.info:SetText(("Level %d     %d missions     %d kills     %s"):format(level, person.missions, person.kills,
 					person.recovering > 0 and ("|cffff8866hurt, %d days|r"):format(person.recovering) or "|cff88ff88ready|r"))
@@ -724,22 +771,29 @@ function Screens:RefreshList()
 	self:ShowModel(person)
 	card.action:SetShown(recruiting or self.page == "memorial")
 	local growing = self.page == "roster" and person ~= nil
-	local sub = growing and self.sub or nil
+	local known = person ~= nil and not recruiting
+	local sub = growing and self.sub or known and self.sub == "story" and "story" or nil
 	card.talents:SetShown(growing)
 	card.gear:SetShown(growing)
+	card.story:SetShown(known)
+	card.story:SetText(sub == "story" and "Back" or "Story")
+	card.action:ClearAllPoints()
+	card.action:SetPoint("BOTTOM", known and -61 or 0, 16)
+	card.action:SetWidth(known and 234 or 200)
 	if growing then
 		local points = self.campaign:Points(person)
-		card.talents:SetText(sub == "talents" and "Back to the crew" or points > 0 and ("Talents (+%d)"):format(points) or "Talents")
-		card.gear:SetText(sub == "gear" and "Back to the crew" or "Gear")
+		card.talents:SetText(sub == "talents" and "Back" or points > 0 and ("Talents (+%d)"):format(points) or "Talents")
+		card.gear:SetText(sub == "gear" and "Back" or "Gear")
 	end
 	list:SetShown(sub == nil)
 	self.talentPanel:SetShown(sub == "talents")
 	self.gearPanel:SetShown(sub == "gear")
+	self.storyPanel:SetShown(sub == "story")
 	card.why:SetText("")
 	for _, icon in ipairs(card.icons) do icon:Hide() end
 	if person then
 		local def = Data.fighters[person.class]
-		card.name:SetText(person.name)
+		card.name:SetText(Campaign.Called(person))
 		card.name:SetTextColor(classColor(person.class))
 		card.line:SetText(describe(person))
 		local hp, aim, level = Campaign.Strength({ class = person.class, xp = person.xp or 0 })
@@ -775,9 +829,9 @@ function Screens:RefreshList()
 		card.why:SetText(why or "")
 	elseif self.page == "memorial" then
 		card.action:SetEnabled(true)
-		card.action:SetText(self.armed and "Really? This erases everything" or "Abandon this campaign")
+		card.action:SetText("Abandon this campaign")
 	end
-	if sub == "talents" then self:RefreshTalents() elseif sub == "gear" then self:RefreshGear() end
+	if sub == "talents" then self:RefreshTalents() elseif sub == "gear" then self:RefreshGear() elseif sub == "story" then self:RefreshStory() end
 end
 
 function Screens:Act()
@@ -785,38 +839,88 @@ function Screens:Act()
 		self.campaign:Hire(self.pick)
 		self:Refresh()
 	elseif self.page == "memorial" then
-		if not self.armed then self.armed = true self:Refresh() return end
-		self.armed = nil
-		self.game:NewCampaign()
+		self:Fresh()
 	end
 end
 
----------------------------------------------------------------- the end
+---------------------------------------------------------------- the end, and a new beginning
 function Screens:CreateOver(root)
-	local over = HUD.Panel(root, 460, 280, 0.97)
+	local over = HUD.Panel(root, 560, 430, 0.97)
 	over:SetPoint("CENTER")
 	over:SetFrameLevel(root:GetFrameLevel() + 60)
 	over.title = HUD.Text(over, "GameFontNormalHuge", { 1, 0.3, 0.25 }, "CENTER")
-	over.title:SetPoint("TOP", 0, -26)
-	over.title:SetText("The campaign is lost")
+	over.title:SetPoint("TOP", 0, -22)
 	over.body = HUD.Text(over, "GameFontHighlight", nil, "CENTER")
-	over.body:SetPoint("TOP", 0, -70)
-	over.body:SetWidth(400)
-	over.again = HUD.Button(over, "Begin anew", 180, function() self.game:NewCampaign() end)
-	over.again:SetPoint("BOTTOM", 0, 22)
+	over.body:SetPoint("TOP", 0, -60)
+	over.body:SetWidth(500)
+	over.rows = {}
+	for i, difficulty in ipairs(Campaign.DIFFICULTIES) do
+		local row = CreateFrame("Button", nil, over)
+		row:SetSize(528, 60)
+		row:SetPoint("TOPLEFT", 16, -170 - (i - 1) * 64)
+		row.back = row:CreateTexture(nil, "BACKGROUND")
+		row.back:SetAllPoints()
+		row.name = HUD.Text(row, "GameFontNormal")
+		row.name:SetPoint("TOPLEFT", 12, -7)
+		row.side = HUD.Text(row, "GameFontHighlightSmall", nil, "RIGHT")
+		row.side:SetPoint("TOPRIGHT", -12, -8)
+		row.text = HUD.Text(row, "GameFontHighlightSmall")
+		row.text:SetPoint("TOPLEFT", 12, -26)
+		row.text:SetWidth(504)
+		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		row:SetScript("OnClick", function()
+			self.difficulty = difficulty.id
+			self:Refresh()
+		end)
+		row.difficulty = difficulty
+		over.rows[i] = row
+	end
+	over.again = HUD.Button(over, "", 200, function() self.game:NewCampaign(self.difficulty) end)
 	over.again:SetHeight(32)
+	over.cancel = HUD.Button(over, "Cancel", 120, function() self.fresh = nil self:Refresh() end)
+	over.cancel:SetHeight(32)
+	over.cancel:SetPoint("BOTTOM", 110, 18)
 	self.over = over
 end
 
+-- Asks for a new campaign while the old one still runs.
+function Screens:Fresh()
+	self.fresh = true
+	self:Refresh()
+end
+
 function Screens:RefreshOver()
-	local data = self.campaign.data
+	local data, over = self.campaign.data, self.over
 	local t, won = data.tally, data.over == "won"
-	self.over.title:SetText(won and "Azeroth is saved" or "The campaign is lost")
-	self.over.title:SetTextColor(unpack(won and GOLD or { 1, 0.3, 0.25 }))
-	self.over.body:SetText(table.concat({
-		won and Data.bosses[data.boss].victory or data.over == "dread" and "Dread has swallowed Azeroth. No one answers the horn." or "The crew is gone, and so is the gold.",
-		"", (won and "It took you %d days." or "You held out until day %d."):format(data.day),
-		("Threats beaten: %d     Lost: %d     Ignored: %d"):format(t.won, t.lost, t.ignored),
-		("Enemies slain: %d     Fallen: %d"):format(t.kills, #data.fallen),
-	}, "\n"))
+	if data.over then
+		over.title:SetText(won and "Azeroth is saved" or "The campaign is lost")
+		over.body:SetText(table.concat({
+			won and Data.bosses[data.boss].victory or data.over == "dread" and "Dread has swallowed Azeroth. No one answers the horn." or "The crew is gone, and so is the gold.",
+			"", (won and "It took you %d days on %s." or "You held out until day %d on %s."):format(data.day, self.campaign:Rules().name),
+			("Threats beaten: %d     Lost: %d     Ignored: %d"):format(t.won, t.lost, t.ignored),
+			("Enemies slain: %d     Fallen: %d"):format(t.kills, #data.fallen),
+		}, "\n"))
+	else
+		over.title:SetText("A new campaign")
+		over.body:SetText("Choose how hard it will be.\n\n|cffff8866Starting over erases the campaign you are playing now.|r")
+	end
+	over.title:SetTextColor(unpack((won or not data.over) and GOLD or { 1, 0.3, 0.25 }))
+	over.cancel:SetShown(not data.over)
+	over.again:ClearAllPoints()
+	over.again:SetPoint("BOTTOM", data.over and 0 or -60, 18)
+	if not (self.difficulty and self.game:Unlocked(self.difficulty)) then self.difficulty = data.difficulty end
+	if not self.game:Unlocked(self.difficulty) then self.difficulty = "normal" end
+	for _, row in ipairs(over.rows) do
+		local entry = row.difficulty
+		local open, picked, clears = self.game:Unlocked(entry.id), entry.id == self.difficulty, ZC.db.clears[entry.id] or 0
+		row:SetEnabled(open)
+		row:SetAlpha(open and 1 or 0.55)
+		row.back:SetColorTexture(picked and 0.3 or 0.1, picked and 0.25 or 0.1, 0.1, picked and 0.8 or 0.5)
+		row.name:SetText(entry.name)
+		row.name:SetTextColor(unpack(picked and GOLD or open and WHITE or GREY))
+		row.side:SetText(not open and ("|cffff8866Win a campaign on %s first|r"):format(Campaign.Difficulty[entry.needs].name)
+			or clears > 0 and ("|cff66ff66Won %d %s|r"):format(clears, clears == 1 and "time" or "times") or "")
+		row.text:SetText(entry.text)
+	end
+	over.again:SetText("Begin on " .. Campaign.Difficulty[self.difficulty].name)
 end

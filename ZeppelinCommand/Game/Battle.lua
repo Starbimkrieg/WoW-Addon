@@ -17,6 +17,7 @@ local floor, ceil, max, min, abs = math.floor, math.ceil, math.max, math.min, ma
 --   support: { totem, blessing, water, haste } from the guild hall
 --   enemies, level: how many enemies, and how seasoned (1 is normal). elites: how many have a trait from Data.elites
 --   mission: key into Data.missions. captive: who to rescue, like a squad member. boss: key into Data.bosses
+--   affixes: list of ids from Data.affixes
 --   deploy: wait for the squad to be placed first
 --   random: function like math.random. plain: no clutter changes.
 function Battle.New(options)
@@ -60,7 +61,9 @@ function Battle.New(options)
 	end
 
 	self.level, self.mission, self.boss = options.level or 1, options.mission or "clear", options.boss
+	self.affixes, self.pools = options.affixes, {}
 	local count = options.enemies or 5
+	if self:Has("teeming") then count = Battle.Teem(count) end
 	if self.mission == "hold" then
 		-- Half of them now, the rest in two waves with one more in each.
 		local later = floor(count / 2)
@@ -109,7 +112,7 @@ end
 -- Plain data only: no functions, and nothing that belongs to Data.
 function Battle:Save()
 	local saved = {}
-	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying", "marked", "markedDamage" }) do
+	for _, key in ipairs({ "side", "round", "podAwake", "stats", "mapKey", "biome", "foes", "tribe", "place", "over", "totem", "blessing", "water", "level", "mission", "boss", "waves", "uses", "elites", "entered", "deploying", "marked", "markedDamage", "affixes", "pools" }) do
 		saved[key] = self[key]
 	end
 	saved.units, saved.traps, saved.tiles = {}, {}, {}
@@ -138,6 +141,7 @@ function Battle.Restore(saved, random)
 	local self = setmetatable({}, Battle)
 	for key, value in pairs(saved) do self[key] = value end
 	self.uses, self.elites = self.uses or 0, self.elites or 0
+	self.pools = self.pools or {}
 	self.tiles = nil
 	self.random, self.events = random or math.random, {}
 	self.source = Data.maps[self.mapKey]
@@ -243,9 +247,15 @@ end
 function Battle:AddFoe(id, x, y)
 	local unit, level = self:AddUnit(id, "enemy", x, y), self.level
 	unit.maxHp = unit.maxHp + (level - 1) * (unit.def.boss and 2 or 1)
-	unit.hp = unit.maxHp
 	unit.aim = unit.aim + (level - 1) * 2
 	unit.bonus = floor((level - 1) / 3)
+	if unit.def.boss then
+		if self:Has("tyrannical") then unit.maxHp, unit.bonus = floor(unit.maxHp * 1.2), unit.bonus + 1 end
+	elseif not unit.def.still then
+		if self:Has("fortified") then unit.maxHp = unit.maxHp + max(2, floor(unit.maxHp / 4)) end
+		if self:Has("raging") then unit.perks = { enrages = true } end
+	end
+	unit.hp = unit.maxHp
 	unit.name = self.tribe .. " " .. unit.def.title
 	local same = 0
 	for _, other in ipairs(self.units) do if other.type == id then same = same + 1 end end
@@ -262,7 +272,7 @@ function Battle:Promote(group, count)
 		if #traits == 0 then traits = { unpack(Data.elites) } end -- no trait twice until all are used
 		local trait = table.remove(traits, self.random(#traits))
 		if trait.armor and unit.armor > 1 then trait = Data.Elite.frenzied end
-		unit.elite, unit.perks = trait.id, {}
+		unit.elite, unit.perks = trait.id, unit.perks or {}
 		for key, value in pairs(trait.perks or {}) do unit.perks[key] = value end
 		for _, key in ipairs({ "armor", "move", "dodge", "absorb" }) do unit[key] = unit[key] + (trait[key] or 0) end
 		unit.maxHp = unit.maxHp + 2 + floor(self.level / 2)
@@ -393,8 +403,100 @@ function Battle:Objective()
 	return "Defeat every enemy."
 end
 
+-- Somebody to blame for what the land itself does.
+local function nature(name) return { name = name, side = "enemy", bonus = 0 } end
+
+function Battle.Teem(count) return count + max(1, floor(count / 4)) end
+
+function Battle:Has(affix)
+	for _, id in ipairs(self.affixes or {}) do if id == affix then return true end end
+	return false
+end
+
+function Battle:Pool(x, y) return self.pools[Rules.Key(x, y)] end
+
+-- What an enemy's death sets off.
+function Battle:Aftermath(dead)
+	if dead.def.boss or dead.def.still then return end
+	if self:Has("sanguine") then self.pools[Rules.Key(dead.x, dead.y)] = { x = dead.x, y = dead.y, turns = 3 } end
+	if self:Has("bolstering") then
+		for _, friend in ipairs(self:Living("enemy")) do
+			if not friend.def.boss and not friend.def.still and Rules.Distance(dead.x, dead.y, friend.x, friend.y) <= 3.5 then
+				friend.maxHp, friend.hp = friend.maxHp + 2, friend.hp + 2
+				if (friend.bolstered or 0) < 2 then friend.bolstered, friend.bonus = (friend.bolstered or 0) + 1, (friend.bonus or 0) + 1 end
+				self:Emit({ type = "heal", unit = friend, amount = 2, hp = friend.hp, visible = friend.visible })
+				self:Emit({ type = "status", unit = friend, text = "Bolstered", visible = friend.visible })
+			end
+		end
+	end
+	if self:Has("bursting") then
+		local credit = self.credit
+		for _, unit in ipairs(self:Living("player")) do
+			if not unit.status.bound and max(abs(unit.x - dead.x), abs(unit.y - dead.y)) <= 1 then
+				self:Emit({ type = "status", unit = unit, text = "Burst!", visible = true })
+				self.credit = nature("a bursting corpse")
+				self:Hurt(unit, 2)
+			end
+		end
+		self.credit = credit
+	end
+end
+
+-- Affixes as the squad's turn begins: warnings, and wounds that bleed.
+function Battle:Forewarn()
+	if self:Has("volcanic") and not self.boss and self.round % 2 == 0 then
+		local list, seen = {}, {}
+		for _, unit in ipairs(self:Living("player")) do if not unit.status.bound then list[#list + 1] = unit end end
+		self.marked, self.markedDamage = {}, 3
+		for _ = 1, min(2, #list) do
+			local unit = table.remove(list, self.random(#list))
+			for _, step in ipairs({ { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+				local x, y = unit.x + step[1], unit.y + step[2]
+				if Rules.Tile(self.map, x, y) and not seen[Rules.Key(x, y)] then
+					seen[Rules.Key(x, y)] = true
+					table.insert(self.marked, { x = x, y = y })
+				end
+			end
+		end
+		self:Log("Volcanic: the ground glows red. Step off it before you end your turn.", "bad")
+	end
+	if self:Has("quaking") and self.round % 3 == 0 then
+		self:Log("Quaking: the ground trembles. Don't end this turn standing side by side.", "bad")
+	end
+	if self:Has("grievous") then
+		for _, unit in ipairs(self:Living("player")) do
+			if unit.hp < unit.maxHp / 2 and not unit.status.bound then
+				self.credit = nature("grievous wounds")
+				self:Hurt(unit, 1, { pure = true })
+			end
+		end
+	end
+end
+
+-- And as it ends.
+function Battle:Strike()
+	if self.marked and not self.boss then self:Erupt(nature("the volcanic ground"), "fire", 1) end
+	if self:Has("quaking") and self.round % 3 == 0 then
+		local shaken, squad = {}, self:Living("player")
+		for _, a in ipairs(squad) do
+			for _, b in ipairs(squad) do
+				if a ~= b and not a.status.bound and not b.status.bound and max(abs(a.x - b.x), abs(a.y - b.y)) <= 1 then shaken[a] = true end
+			end
+		end
+		for _, unit in ipairs(squad) do
+			if shaken[unit] then
+				self:Emit({ type = "status", unit = unit, text = "Quake!", visible = true })
+				self.credit = nature("the quaking ground")
+				self:Hurt(unit, 2)
+			end
+		end
+	end
+end
+
 -- What the enemy side does as its turn begins.
 function Battle:Events()
+	self:Strike()
+	if self:CheckEnd() then return end
 	local stone = self:Find(function(unit) return unit.type == "ritual_stone" end)
 	if stone and self.round % 3 == 0 and self.round <= 9 then
 		self:Log("The ritual calls another enemy.", "warn")
@@ -628,6 +730,7 @@ function Battle:UpdateSight()
 		if seen and not enemy.awake then woken[enemy.pod] = enemy end
 	end
 	for pod, spotter in pairs(woken) do self:WakePod(pod, spotter) end
+	self:Moods()
 end
 
 -- A spotted group gets one free move to cover, like an XCOM pod.
@@ -646,6 +749,38 @@ function Battle:WakePod(pod, spotter)
 	for _, unit in ipairs(group) do
 		local spot = not unit.dead and ZC.AI.Scramble(self, unit)
 		if spot then self:Walk(unit, spot.path, true) end
+	end
+end
+
+---------------------------------------------------------------- stories
+-- Counts what a fighter of the campaign does, for the tales told afterwards (Stories.lua).
+function Battle:Deed(unit, name, amount)
+	if not unit or not unit.fighter then return end
+	unit.deeds = unit.deeds or {}
+	unit.deeds[name] = (unit.deeds[name] or 0) + (amount or 1)
+end
+
+-- Who stands near whom, and how they feel about it: unit.mood = { { label, aim, crit }, ... }
+function Battle:Moods()
+	local squad = {}
+	for _, unit in ipairs(self:Living("player")) do if not unit.owner and not unit.status.bound then squad[#squad + 1] = unit end end
+	for _, unit in ipairs(squad) do
+		local mood, near = {}, 99
+		if unit.traits and #unit.traits > 0 then
+			for _, mate in ipairs(squad) do if mate ~= unit then near = min(near, Rules.Distance(unit.x, unit.y, mate.x, mate.y)) end end
+			if unit.perks and unit.perks.lone then
+				if near > 3 then mood[#mood + 1] = { "Lone wolf", 10 } elseif near < 1.5 then mood[#mood + 1] = { "Lone wolf, crowded", -5 } end
+			end
+			for _, trait in ipairs(unit.traits) do
+				for _, mate in ipairs(trait.who and squad or {}) do
+					if mate.fighter == trait.who then
+						if trait.id == "friend" and Rules.Distance(unit.x, unit.y, mate.x, mate.y) <= 4 then mood[#mood + 1] = { "Near " .. mate.name, 8 }
+						elseif trait.id == "rival" and (mate.kills or 0) > (unit.kills or 0) then mood[#mood + 1] = { "Outdoing " .. mate.name, 0, 12 } end
+					end
+				end
+			end
+		end
+		unit.mood = #mood > 0 and mood or nil
 	end
 end
 
@@ -699,6 +834,20 @@ function Battle:Hurt(target, amount, info)
 		end
 		if target.side == "enemy" then self.stats.kills = self.stats.kills + 1 end
 		self:Emit({ type = "death", unit = target, x = target.x, y = target.y, visible = target.visible })
+		if target.side == "enemy" then self:Aftermath(target) end
+		if target.side == "player" and not target.owner then
+			for _, mate in ipairs(self:Living("player")) do
+				self:Deed(mate, "seen")
+				for _, trait in ipairs(mate.traits or {}) do
+					if trait.id == "friend" and trait.who == target.fighter then
+						mate.status.zeal, mate.zealUse = 2, self.uses
+						self:Emit({ type = "status", unit = mate, text = "No!", visible = true })
+						self:Log(("%s sees %s fall: +2 damage on the next hit."):format(mate.name, target.name), "warn")
+					end
+				end
+			end
+		end
+		self:Moods()
 		if self.boss and ZC.Bosses[self.boss].Death then ZC.Bosses[self.boss].Death(self, self:Boss(), target) end
 		if target.side == "player" then
 			self:Log(target.name .. " has fallen.", "bad")
@@ -706,6 +855,7 @@ function Battle:Hurt(target, amount, info)
 			self:Log(target.name .. " is slain.", "good")
 		end
 	else
+		if target.side == "player" and amount > 0 and target.hp <= target.maxHp / 4 then self:Deed(target, "brink") end
 		if target.side == "enemy" and not target.awake then self:WakePod(target.pod, target) end
 		if (target.def.enrages or target.perks and target.perks.enrages) and not target.enraged and target.hp <= target.maxHp / 2 then
 			target.enraged = true
@@ -727,6 +877,7 @@ end
 -- A healing spell landing on someone, with whatever the healer's talents add.
 function Battle:Heal(healer, target, ability, less)
 	local amount = self:Mend(target, max(1, self:Roll(ability.damage) - (less or 0)))
+	self:Deed(healer, "healed", amount)
 	self:Log(("%s heals %s for %d."):format(healer.name, target.name, amount))
 	if healer.perks and healer.perks.ward then target.status.bulwark = true end
 	if ability.hot then target.status.hot, target.hotAmount = ability.hot[1], ability.hot[2] end
@@ -848,6 +999,10 @@ function Battle:Resolve(attacker, target, ability, reaction)
 			attacker.name, verb, target.name, crit and " critically" or "", odds.chance))
 		local before = target.hp
 		self:Hurt(target, amount, { crit = crit, pure = ability.sure })
+		self:Deed(attacker, "hit")
+		if reaction then self:Deed(attacker, "watch") end
+		if target.dead and target.elite then self:Deed(attacker, "elites") end
+		if target.dead and not ability.melee and Rules.Tile(self.map, attacker.x, attacker.y).height > Rules.Tile(self.map, target.x, target.y).height then self:Deed(attacker, "heights") end
 		local drain = attacker.side == "enemy" and attacker.perks and attacker.perks.leech
 		if drain and not attacker.dead and before > target.hp then self:Mend(attacker, ceil((before - target.hp) * drain)) end
 		if ability.leech and not attacker.dead then self:Mend(attacker, max(1, floor((before - target.hp) * ability.leech + 0.5))) end
@@ -869,8 +1024,9 @@ function Battle:Resolve(attacker, target, ability, reaction)
 				target.status.plague = ability.plague
 				self:Emit({ type = "status", unit = target, text = "Corrupted Blood", visible = target.visible })
 			end
-			if ability.mortal then
-				target.status.mortal = ability.mortal
+			local necrotic = attacker.side == "enemy" and ability.melee and self:Has("necrotic")
+			if ability.mortal or necrotic then
+				target.status.mortal = ability.mortal or 1
 				self:Emit({ type = "status", unit = target, text = "Mortal wound", visible = target.visible })
 			end
 			if perks.burn and not target.status.dot and not ability.dot then
@@ -909,6 +1065,7 @@ function Battle:Resolve(attacker, target, ability, reaction)
 			self:Hurt(attacker, target.perks.thorns, { pure = true })
 		end
 	else
+		self:Deed(attacker, "missed")
 		self:Log(("%s%s misses %s (%d%%)."):format(attacker.name, verb, target.name, odds.chance))
 		self:Emit({ type = "miss", unit = target, x = target.x, y = target.y })
 		-- A shot that misses someone in cover often chews up the cover instead.
@@ -1203,8 +1360,9 @@ end
 ---------------------------------------------------------------- movement
 function Battle:Scorch(unit)
 	local tile = Rules.Tile(self.map, unit.x, unit.y)
-	if (tile.fire or tile.ground == "lava") and not unit.dead and not unit.def.fireproof then
+	if (tile.fire or tile.ground == "lava") and not unit.dead and not unit.def.fireproof and not (unit.perks and unit.perks.fireproof) then
 		self.credit = nil
+		self:Deed(unit, "burned", 2)
 		self:Log(unit.name .. " is burned by the " .. (tile.fire and "flames" or "lava") .. ".", unit.side == "player" and "bad" or nil)
 		self:Hurt(unit, 2, { pure = true })
 	end
@@ -1358,6 +1516,10 @@ function Battle:BeginSide(side)
 	if side == "player" then
 		self.round = self.round + 1
 		self:BurnDown()
+		for key, pool in pairs(self.pools) do
+			pool.turns = pool.turns - 1
+			if pool.turns <= 0 then self.pools[key] = nil end
+		end
 	end
 	self:Emit({ type = "turn", side = side, round = self.round })
 	for _, unit in ipairs(self.units) do unit.assailed = nil end
@@ -1369,6 +1531,7 @@ function Battle:BeginSide(side)
 			self:Hurt(captive, 999, { pure = true })
 		end
 		if boss then ZC.Bosses[self.boss].Player(self, boss) end
+		self:Forewarn()
 	end
 	self:Infect(side)
 	for _, unit in ipairs(self:Living(side)) do
@@ -1399,6 +1562,13 @@ function Battle:BeginSide(side)
 			self:Mend(unit, unit.hotAmount)
 		end
 		if unit.perks and unit.perks.regen then self:Mend(unit, unit.perks.regen) end
+		if self:Pool(unit.x, unit.y) and not unit.status.bound then
+			if side == "enemy" then self:Mend(unit, 3)
+			else
+				self.credit = nature("a pool of blood")
+				self:Hurt(unit, 1, { pure = true })
+			end
+		end
 		self:Scorch(unit)
 	end
 	if side == "player" and self.water then

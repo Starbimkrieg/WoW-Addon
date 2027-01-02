@@ -140,6 +140,16 @@ function Rules.CurveAt(curve, distance)
 	return previous[2]
 end
 
+function Rules.FireNear(map, x, y, reach)
+	for ax = x - reach, x + reach do
+		for ay = y - reach, y + reach do
+			local tile = Rules.Tile(map, ax, ay)
+			if tile and tile.fire then return true end
+		end
+	end
+	return false
+end
+
 -- Returns { chance, crit, cover, state, parts = { {label, value}, ... } }.
 -- ax, ay may differ from the attacker's tile, to preview a shot from elsewhere.
 function Rules.HitChance(map, attacker, target, ability, ax, ay, reaction)
@@ -174,10 +184,23 @@ function Rules.HitChance(map, attacker, target, ability, ax, ay, reaction)
 	if (target.dodge or 0) ~= 0 then add("Dodge", -target.dodge) end
 	if target.status.evade then add("Evasion", -30) end
 	if attacker.status.daze then add("Dazed", -20) end
-	if reaction then add("Reaction shot", Rules.OVERWATCH_AIM) end
+	local perks = attacker.perks
+	if reaction and not (perks and perks.watchful) then add("Reaction shot", Rules.OVERWATCH_AIM) end
+	local moods = 0
+	if perks then
+		if perks.heights and from.height > to.height then add("Head for heights", 8) end
+		if perks.cornered and attacker.hp <= attacker.maxHp / 2 then add("Back to the wall", 12) end
+		if perks.singed and Rules.FireNear(map, ax, ay, 2) then add("Afraid of fire", -10) end
+		if perks.giantkiller and target.elite then moods = 15 end
+	end
+	for _, mood in ipairs(attacker.mood or {}) do
+		add(mood[1], mood[2])
+		moods = moods + (mood[3] or 0)
+	end
 
 	local crit = (attacker.crit or 5) + (ability.crit or 0)
 	if state == "flanked" or state == "open" then crit = crit + Rules.EXPOSED_CRIT end
+	crit = crit + moods
 	if target.status.hunker or reaction then crit = 0 end
 	if attacker.status.stealth then crit = 100 end
 	return {
